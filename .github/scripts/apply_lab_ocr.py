@@ -13,8 +13,8 @@ def patch(old, new, label):
         raise SystemExit("Lab photo patch failed: " + label)
     main = main.replace(old, new, 1)
 
-patch("import ru.health360.app.ai.LocalHealthAssistantScreen\\n",
-      "import ru.health360.app.ai.LocalHealthAssistantScreen\\nimport ru.health360.app.ai.LabPhotoScreen\\n",
+patch("import ru.health360.app.ai.LocalHealthAssistantScreen\n",
+      "import ru.health360.app.ai.LocalHealthAssistantScreen\nimport ru.health360.app.ai.LabPhotoScreen\n",
       "screen import")
 patch('val labels = listOf("Главная", "Дневник", "Препараты", "Напоминания", "Аналитика", "Архив", "ИИ")',
       'val labels = listOf("Главная", "Дневник", "Препараты", "Напоминания", "Аналитика", "Архив", "Анализы", "ИИ")',
@@ -23,17 +23,17 @@ patch('val icons = listOf(Icons.Default.Home, Icons.Default.Favorite, Icons.Defa
       'val icons = listOf(Icons.Default.Home, Icons.Default.Favorite, Icons.Default.Medication, Icons.Default.Notifications, Icons.Default.Insights, Icons.Default.FolderOpen, Icons.Default.DocumentScanner, Icons.Default.AutoAwesome)',
       "navigation icon")
 patch("                else -> LocalHealthAssistantScreen(measurements, medicines, reminders, intakes)",
-      "                6 -> LabPhotoScreen()\\n                else -> LocalHealthAssistantScreen(measurements, medicines, reminders, intakes)",
+      "                6 -> LabPhotoScreen()\n                else -> LocalHealthAssistantScreen(measurements, medicines, reminders, intakes)",
       "screen routing")
 main_path.write_text(main, encoding="utf-8")
 
 gradle_path = root / "app/build.gradle.kts"
 gradle = gradle_path.read_text(encoding="utf-8")
 if "com.google.mlkit:text-recognition" not in gradle:
-    match = re.search(r"dependencies\\s*\\{", gradle)
+    match = re.search(r"dependencies\s*\{", gradle)
     if not match:
         raise SystemExit("Could not locate app dependencies block")
-    gradle = gradle[:match.end()] + '\\n    implementation("com.google.mlkit:text-recognition:16.0.1")' + gradle[match.end():]
+    gradle = gradle[:match.end()] + '\n    implementation("com.google.mlkit:text-recognition:16.0.1")' + gradle[match.end():]
 gradle_path.write_text(gradle, encoding="utf-8")
 
 source = r'''package ru.health360.app.ai
