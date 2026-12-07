@@ -28,7 +28,7 @@ home='''@Composable private fun HomeScreen(data: List<Measurement>, meds: Int, r
                 Row(verticalAlignment=Alignment.CenterVertically) { Text("ВАШЕ ЗДОРОВЬЕ",color=Mint,fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.sp); Spacer(Modifier.weight(1f)); Icon(Icons.Default.Favorite,null,tint=Mint,modifier=Modifier.size(25.dp)) }
                 Text("Всё важное\\nв одном месте",fontSize=27.sp,lineHeight=31.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=15.dp))
                 Text("Показатели, препараты и напоминания — только на этом устройстве.",color=Color(0xFFC0D5D4),fontSize=12.sp,lineHeight=18.sp,modifier=Modifier.padding(top=7.dp))
-                Row(Modifier.padding(top=15.dp),verticalAlignment=Alignment.CenterVertically) { Icon(Icons.Default.Lock,null,tint=Mint,modifier=Modifier.size(15.dp)); Text("  Данные не отправляются в облако",color=Mint,fontSize=11.sp) }
+                Row(Modifier.padding(top=15.dp),verticalAlignment=Alignment.CenterVertically) { Icon(Icons.Default.Lock,null,tint=Mint,modifier=Modifier.size(15.dp)); Text("  История показателей и напоминания в одном месте",color=Mint,fontSize=11.sp) }
             } }
         } }
         item { Row(horizontalArrangement=Arrangement.spacedBy(9.dp)) {
@@ -96,7 +96,7 @@ home='''@Composable private fun HomeScreen(data: List<Measurement>, meds: Int, r
 s=s[:a]+home+s[b:]
 p.write_text(s)
 m=root/'app/src/main/AndroidManifest.xml'; x=m.read_text().replace('android:label="Моё здоровье 360"','android:label="Моё здоровье 360" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"'); m.write_text(x)
-g=root/'app/build.gradle.kts'; x=g.read_text().replace('versionCode = 1','versionCode = 2').replace('versionName = "1.0.0"','versionName = "1.1.0"'); g.write_text(x)
+g=root/'app/build.gradle.kts'; x=g.read_text().replace('versionCode = 1','versionCode = 3').replace('versionName = "1.0.0"','versionName = "1.2.0"'); g.write_text(x)
 r=root/'app/src/main/res'; (r/'mipmap-anydpi-v26').mkdir(parents=True,exist_ok=True); (r/'drawable').mkdir(parents=True,exist_ok=True); (r/'values').mkdir(parents=True,exist_ok=True)
 (r/'values/colors.xml').write_text('<resources><color name="ic_launcher_background">#0B171A</color></resources>\n')
 (r/'drawable/ic_launcher_foreground.xml').write_text('''<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108"><path android:fillColor="#76E4CF" android:pathData="M54,83 C49,78 23,60 23,42 C23,29 32,21 43,21 C49,21 53,25 54,31 C57,25 62,21 69,21 C81,21 88,30 88,42 C88,60 63,78 54,83 Z"/><path android:fillColor="#0B2526" android:pathData="M18,53 L37,53 L44,42 L53,66 L62,47 L68,55 L91,55 L91,60 L65,60 L62,56 L53,78 L44,54 L40,59 L18,59 Z"/></vector>\n''')
