@@ -23,6 +23,12 @@ jobs:
           base64 --decode /tmp/health360-source.b64 > /tmp/health360-source.tar.gz
           tar -tzf /tmp/health360-source.tar.gz
           tar -xzf /tmp/health360-source.tar.gz
+      - name: Upload restored source for inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: health360-source-project
+          path: Health360/
+          if-no-files-found: error
       - name: Fix unsupported Android app category
         run: sed -i 's/ android:appCategory="health"//' Health360/app/src/main/AndroidManifest.xml
       - name: Align Java bytecode target
