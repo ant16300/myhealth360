@@ -48,6 +48,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.googlecode.tesseract.android.TessBaseAPI
@@ -58,6 +60,7 @@ import java.net.URL
 @Composable
 fun LabPhotoScreen() {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     var selectedUri by remember { mutableStateOf<Uri?>(null) }
     var owner by remember { mutableStateOf<String?>(null) }
     var recognizedText by remember { mutableStateOf("") }
@@ -153,6 +156,7 @@ fun LabPhotoScreen() {
             Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium) {
                 Text(recognizedText, Modifier.fillMaxWidth().padding(12.dp), style = MaterialTheme.typography.bodyMedium)
             }
+            TextButton(onClick = { clipboard.setText(AnnotatedString(recognizedText)) }, modifier = Modifier.fillMaxWidth()) { Text("Скопировать текст для вкладки «ИИ»") }
             Text("Это только распознавание текста, не медицинское заключение. Не меняйте лечение по результату OCR.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
     }
