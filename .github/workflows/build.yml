@@ -25,6 +25,8 @@ jobs:
           tar -xzf /tmp/health360-source.tar.gz
       - name: Fix unsupported Android app category
         run: sed -i 's/ android:appCategory="health"//' Health360/app/src/main/AndroidManifest.xml
+      - name: Align Java bytecode target
+        run: sed -i '/android {/a\\    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }' Health360/app/build.gradle.kts
       - name: Build debug APK
         working-directory: Health360
         run: gradle --no-daemon assembleDebug
