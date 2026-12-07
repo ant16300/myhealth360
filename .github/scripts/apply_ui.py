@@ -17,7 +17,36 @@ new='''            Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.
                 0 -> HomeScreen(measurements, medicines.count { it.active }, reminders, onOpenDiary = { tab = 1 }, onOpenReminders = { tab = 3 })'''
 if old not in s: raise SystemExit('header pattern not found')
 s=s.replace(old,new).replace('Text(label, fontSize = 9.sp)','Text(label, fontSize = 10.sp, fontWeight = if (tab == i) FontWeight.SemiBold else FontWeight.Normal)')
-a=s.index('@Composable private fun HomeScreen('); b=s.index('private fun measurementValue',a)
+a=s.index('@Composable private fun HomeScreen('); b=s.index('@Composable private fun PressureHistoryCard(data: List<Measurement>) {
+    val rows = data.filter { it.type == "Давление" && it.value2 != null }.take(5)
+    Card(Modifier.fillMaxWidth(), colors=CardDefaults.cardColors(containerColor=Panel), shape=RoundedCornerShape(20.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Icon(Icons.Default.ShowChart, null, tint=Mint, modifier=Modifier.size(20.dp))
+                Text("  Динамика давления", fontWeight=FontWeight.Bold, fontSize=15.sp)
+                Spacer(Modifier.weight(1f))
+                Text(rows.size.toString() + " записей", color=Muted, fontSize=10.sp)
+            }
+            Text("Последние измерения из вашего дневника", color=Muted, fontSize=11.sp, modifier=Modifier.padding(top=4.dp,bottom=8.dp))
+            if (rows.isEmpty()) {
+                Text("Добавьте измерение давления — история появится здесь.", color=Muted, fontSize=12.sp)
+            } else {
+                rows.forEachIndexed { index, row ->
+                    Row(Modifier.fillMaxWidth().padding(vertical=7.dp), verticalAlignment=Alignment.CenterVertically) {
+                        Box(Modifier.size(7.dp).clip(CircleShape).background(if(index==0) Mint else Muted))
+                        Column(Modifier.weight(1f).padding(start=10.dp)) {
+                            Text(measurementValue(row), fontWeight=FontWeight.SemiBold, fontSize=14.sp)
+                            Text(dateTime(row.measuredAt), color=Muted, fontSize=10.sp)
+                        }
+                        if(index==0) Text("ПОСЛЕДНЕЕ", color=Mint, fontSize=9.sp, fontWeight=FontWeight.Bold)
+                    }
+                    if(index != rows.lastIndex) Divider(color=Muted.copy(alpha=.15f))
+                }
+            }
+        }
+    }
+}
+private fun measurementValue',a)
 home='''@Composable private fun HomeScreen(data: List<Measurement>, meds: Int, reminders: List<Reminder>, onOpenDiary: () -> Unit, onOpenReminders: () -> Unit) {
     val pressure=data.firstOrNull { it.type=="Давление" && it.value2!=null }
     val pulse=data.firstOrNull { it.type=="Пульс" }; val weight=data.firstOrNull { it.type=="Вес" }
@@ -35,6 +64,7 @@ home='''@Composable private fun HomeScreen(data: List<Measurement>, meds: Int, r
             MiniStat("ЗАПИСИ",data.size.toString(),Icons.Default.Favorite,Modifier.weight(1f)); MiniStat("ПРЕПАРАТЫ",meds.toString(),Icons.Default.Medication,Modifier.weight(1f)); MiniStat("НАПОМИНАНИЯ",reminders.count { it.enabled }.toString(),Icons.Default.Notifications,Modifier.weight(1f))
         } }
         item { Text("Последние показатели",fontSize=17.sp,fontWeight=FontWeight.Bold) }
+        item { PressureHistoryCard(data) }
         item { if(pressure==null && pulse==null && weight==null) Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(20.dp)) {
             Column(Modifier.fillMaxWidth().padding(18.dp),horizontalAlignment=Alignment.CenterHorizontally) { Icon(Icons.Default.Favorite,null,tint=Mint,modifier=Modifier.size(34.dp)); Text("Пока нет измерений",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=8.dp)); Text("Добавьте первое значение — здесь появится сводка.",color=Muted,fontSize=12.sp); Button(onClick=onOpenDiary,modifier=Modifier.padding(top=10.dp)){Icon(Icons.Default.Add,null);Spacer(Modifier.width(6.dp));Text("Добавить запись")} }
         } else Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
