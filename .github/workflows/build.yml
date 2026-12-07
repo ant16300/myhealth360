@@ -17,10 +17,17 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
+      - name: Restore Health360 project
+        run: |
+          cat health360-source/part*.b64 > /tmp/health360-source.b64
+          base64 --decode /tmp/health360-source.b64 > /tmp/health360-source.tar.gz
+          tar -tzf /tmp/health360-source.tar.gz
+          tar -xzf /tmp/health360-source.tar.gz
       - name: Build debug APK
+        working-directory: Health360
         run: gradle --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: health360-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: Health360/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
