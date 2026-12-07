@@ -28,7 +28,7 @@ home='''@Composable private fun HomeScreen(data: List<Measurement>, meds: Int, r
                 Row(verticalAlignment=Alignment.CenterVertically) { Text("ВАШЕ ЗДОРОВЬЕ",color=Mint,fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.sp); Spacer(Modifier.weight(1f)); Icon(Icons.Default.Favorite,null,tint=Mint,modifier=Modifier.size(25.dp)) }
                 Text("Всё важное\\nв одном месте",fontSize=27.sp,lineHeight=31.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=15.dp))
                 Text("Показатели, препараты и напоминания — только на этом устройстве.",color=Color(0xFFC0D5D4),fontSize=12.sp,lineHeight=18.sp,modifier=Modifier.padding(top=7.dp))
-                Row(Modifier.padding(top=15.dp),verticalAlignment=Alignment.CenterVertically) { Icon(Icons.Default.Shield,null,tint=Mint,modifier=Modifier.size(15.dp)); Text("  Данные не отправляются в облако",color=Mint,fontSize=11.sp) }
+                Row(Modifier.padding(top=15.dp),verticalAlignment=Alignment.CenterVertically) { Icon(Icons.Default.Lock,null,tint=Mint,modifier=Modifier.size(15.dp)); Text("  Данные не отправляются в облако",color=Mint,fontSize=11.sp) }
             } }
         } }
         item { Row(horizontalArrangement=Arrangement.spacedBy(9.dp)) {
@@ -36,17 +36,17 @@ home='''@Composable private fun HomeScreen(data: List<Measurement>, meds: Int, r
         } }
         item { Text("Последние показатели",fontSize=17.sp,fontWeight=FontWeight.Bold) }
         item { if(pressure==null && pulse==null && weight==null) Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(20.dp)) {
-            Column(Modifier.fillMaxWidth().padding(18.dp),horizontalAlignment=Alignment.CenterHorizontally) { Icon(Icons.Default.MonitorHeart,null,tint=Mint,modifier=Modifier.size(34.dp)); Text("Пока нет измерений",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=8.dp)); Text("Добавьте первое значение — здесь появится сводка.",color=Muted,fontSize=12.sp); Button(onClick=onOpenDiary,modifier=Modifier.padding(top=10.dp)){Icon(Icons.Default.Add,null);Spacer(Modifier.width(6.dp));Text("Добавить запись")} }
+            Column(Modifier.fillMaxWidth().padding(18.dp),horizontalAlignment=Alignment.CenterHorizontally) { Icon(Icons.Default.Favorite,null,tint=Mint,modifier=Modifier.size(34.dp)); Text("Пока нет измерений",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=8.dp)); Text("Добавьте первое значение — здесь появится сводка.",color=Muted,fontSize=12.sp); Button(onClick=onOpenDiary,modifier=Modifier.padding(top=10.dp)){Icon(Icons.Default.Add,null);Spacer(Modifier.width(6.dp));Text("Добавить запись")} }
         } else Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
             pressure?.let { MetricCard("Давление",measurementValue(it),dateTime(it.measuredAt),Icons.Default.Favorite,Modifier.fillMaxWidth()) }
-            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) { pulse?.let { MetricCard("Пульс",measurementValue(it),"Последняя запись",Icons.Default.MonitorHeart,Modifier.weight(1f)) }; weight?.let { MetricCard("Вес",measurementValue(it),"Последняя запись",Icons.Default.FitnessCenter,Modifier.weight(1f)) } }
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) { pulse?.let { MetricCard("Пульс",measurementValue(it),"Последняя запись",Icons.Default.Favorite,Modifier.weight(1f)) }; weight?.let { MetricCard("Вес",measurementValue(it),"Последняя запись",Icons.Default.FitnessCenter,Modifier.weight(1f)) } }
         } }
         item { Row(horizontalArrangement=Arrangement.spacedBy(9.dp)) {
             Button(onClick=onOpenDiary,modifier=Modifier.weight(1f),shape=RoundedCornerShape(15.dp)){Icon(Icons.Default.Add,null);Spacer(Modifier.width(6.dp));Text("Записать")}
             OutlinedButton(onClick=onOpenReminders,modifier=Modifier.weight(1f),shape=RoundedCornerShape(15.dp)){Icon(Icons.Default.Notifications,null);Spacer(Modifier.width(6.dp));Text("Напоминания")}
         } }
         item { Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(18.dp)) { Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
-            Icon(Icons.Default.Alarm,null,tint=Mint,modifier=Modifier.size(22.dp)); Column(Modifier.weight(1f).padding(start=12.dp)){Text("Ближайшее напоминание",color=Muted,fontSize=11.sp);Text(next?.let { "\${it.title} · \${String.format(Locale.getDefault(),"%02d:%02d",it.hour,it.minute)}" } ?: "Пока не настроено",fontWeight=FontWeight.SemiBold,fontSize=13.sp)}; IconButton(onClick=onOpenReminders){Icon(Icons.Default.ChevronRight,"Открыть",tint=Mint)}
+            Icon(Icons.Default.Alarm,null,tint=Mint,modifier=Modifier.size(22.dp)); Column(Modifier.weight(1f).padding(start=12.dp)){Text("Ближайшее напоминание",color=Muted,fontSize=11.sp);Text(next?.let { "${it.title} · ${String.format(Locale.getDefault(),"%02d:%02d",it.hour,it.minute)}" } ?: "Пока не настроено",fontWeight=FontWeight.SemiBold,fontSize=13.sp)}; IconButton(onClick=onOpenReminders){Icon(Icons.Default.ChevronRight,"Открыть",tint=Mint)}
         } } }
         item { Text("Недавняя история",fontSize=17.sp,fontWeight=FontWeight.Bold) }
         items(data.take(4)) { row -> Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)) { Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically) { Column(Modifier.weight(1f)){Text(row.type,fontWeight=FontWeight.SemiBold,fontSize=13.sp);Text(dateTime(row.measuredAt),color=Muted,fontSize=10.sp)};Text(measurementValue(row),color=Mint,fontWeight=FontWeight.Bold,fontSize=15.sp) } } }
