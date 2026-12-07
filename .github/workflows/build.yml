@@ -28,6 +28,8 @@ jobs:
           tar -xzf /tmp/health360-source.tar.gz
       - name: Validate Health360 source and features
         run: python3 .github/scripts/apply_ui.py
+      - name: Add visible app build number
+        run: python3 .github/scripts/apply_build_info.py
       - name: Upload restored source for inspection
         uses: actions/upload-artifact@v4
         with:
