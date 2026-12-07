@@ -30,6 +30,8 @@ jobs:
         run: python3 .github/scripts/apply_ui.py
       - name: Integrate offline AI assistant
         run: python3 .github/scripts/apply_ai.py
+      - name: Integrate on-device lab photo OCR
+        run: python3 .github/scripts/apply_lab_ocr.py
       - name: Add visible app build number
         run: python3 .github/scripts/apply_build_info.py
       - name: Upload restored source for inspection
