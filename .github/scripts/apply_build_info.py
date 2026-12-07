@@ -25,8 +25,9 @@ main_path.write_text(main, encoding="utf-8")
 
 gradle_path = root / "app/build.gradle.kts"
 gradle = gradle_path.read_text(encoding="utf-8")
-gradle = gradle.replace("versionCode = 4", "versionCode = 5")
-if "versionCode = 5" not in gradle:
+gradle = gradle.replace("versionCode = 4", "versionCode = 6")
+gradle = gradle.replace('versionName = "1.3.0"', 'versionName = "1.4.0"')
+if "versionCode = 6" not in gradle:
     raise SystemExit("Could not increment Android build number")
 gradle_path.write_text(gradle, encoding="utf-8")
 
@@ -37,4 +38,4 @@ if entry not in readme:
     readme = readme.replace("## Обновление 1.3.0", "## Обновление 1.3.0\n" + entry, 1)
 readme_path.write_text(readme, encoding="utf-8")
 
-print("Build number UI and versionCode 5 applied")
+print("Build number UI and versionCode 6 applied")
