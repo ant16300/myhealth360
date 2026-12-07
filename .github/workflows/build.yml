@@ -44,6 +44,17 @@ jobs:
         run: sed -i 's/ android:appCategory="health"//' Health360/app/src/main/AndroidManifest.xml
       - name: Align Java bytecode target
         run: sed -i '/android {/a\\    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }' Health360/app/build.gradle.kts
+      - name: Restore persistent debug signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: health360-debug-keystore-v1
+      - name: Create persistent debug signing key on first build
+        run: |
+          mkdir -p ~/.android
+          if [ ! -f ~/.android/debug.keystore ]; then
+            keytool -genkeypair -v -keystore ~/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
       - name: Build debug APK
         working-directory: Health360
         run: gradle --no-daemon assembleDebug
