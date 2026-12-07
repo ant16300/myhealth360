@@ -14,6 +14,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36'
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
@@ -23,10 +26,8 @@ jobs:
           base64 --decode /tmp/health360-source.b64 > /tmp/health360-source.tar.gz
           tar -tzf /tmp/health360-source.tar.gz
           tar -xzf /tmp/health360-source.tar.gz
-      - name: Apply visual upgrade and launcher icon
-        run: |
-          echo 'Applying Health360 1.1.1 interface'
-          python3 .github/scripts/apply_ui.py
+      - name: Validate Health360 source and features
+        run: python3 .github/scripts/apply_ui.py
       - name: Upload restored source for inspection
         uses: actions/upload-artifact@v4
         with:
