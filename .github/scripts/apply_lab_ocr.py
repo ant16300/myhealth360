@@ -147,4 +147,4 @@ fun LabPhotoScreen() {
 lab_path = root / "app/src/main/java/ru/health360/app/ai/LabPhotoScreen.kt"
 lab_path.parent.mkdir(parents=True, exist_ok=True)
 lab_path.write_text(source, encoding="utf-8")
-print("Lab photo OCR module integrated")
+print("Lab photo OCR module integrated: on-device text recognition with ownership confirmation; no automatic medical-record saving")
