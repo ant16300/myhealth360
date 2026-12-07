@@ -20,12 +20,12 @@ st = settings.read_text(encoding="utf-8")
 if "jitpack.io" not in st:
     m = re.search(r"dependencyResolutionManagement\s*\{[\s\S]*?repositories\s*\{", st)
     if m:
-        st = st[:m.end()] + '\n            maven { url = uri("https://jitpack.io") }' + st[m.end():]
+        st = st[:m.end()] + '\n            maven { url = uri("https://jitpack.io") }\n            ' + st[m.end():].lstrip()
     else:
         m = re.search(r"repositories\s*\{", st)
         if not m:
             raise SystemExit("Cannot find dependency repositories in settings")
-        st = st[:m.end()] + '\n        maven { url = uri("https://jitpack.io") }' + st[m.end():]
+        st = st[:m.end()] + '\n        maven { url = uri("https://jitpack.io") }\n        ' + st[m.end():].lstrip()
     settings.write_text(st, encoding="utf-8")
 
 manifest_path = app / "src/main/AndroidManifest.xml"
