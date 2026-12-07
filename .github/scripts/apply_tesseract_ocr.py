@@ -99,15 +99,17 @@ fun LabPhotoScreen() {
                 }
                 ensureModel("rus")
                 ensureModel("eng")
-                bitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                val decodedBitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
                     ?: throw IllegalStateException("Не удалось прочитать изображение")
-                api = TessBaseAPI()
-                if (!api.init(dataDir.absolutePath, "rus+eng", TessBaseAPI.OEM_LSTM_ONLY)) {
+                bitmap = decodedBitmap
+                val tess = TessBaseAPI()
+                api = tess
+                if (!tess.init(dataDir.absolutePath, "rus+eng", TessBaseAPI.OEM_LSTM_ONLY)) {
                     throw IllegalStateException("Не удалось запустить русское распознавание")
                 }
-                api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO)
-                api.setImage(bitmap)
-                val result = api.getUTF8Text()?.trim().orEmpty()
+                tess.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO)
+                tess.setImage(decodedBitmap)
+                val result = tess.getUTF8Text()?.trim().orEmpty()
                 Handler(Looper.getMainLooper()).post {
                     recognizedText = result
                     status = if (result.isBlank()) "Текст не найден. Попробуйте фото без бликов, строго сверху и в хорошем фокусе."
