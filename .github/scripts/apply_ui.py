@@ -11,7 +11,14 @@ required = [
 missing = [str(path) for path in required if not path.is_file()]
 if missing:
     raise SystemExit("Missing required Health360 files: " + ", ".join(missing))
-main = required[0].read_text(encoding="utf-8")
+main_path = required[0]
+main = main_path.read_text(encoding="utf-8")
+if "import androidx.compose.foundation.verticalScroll" not in main:
+    main = main.replace(
+        "import androidx.compose.foundation.horizontalScroll\n",
+        "import androidx.compose.foundation.horizontalScroll\nimport androidx.compose.foundation.verticalScroll\n",
+    )
+main_path.write_text(main, encoding="utf-8")
 for feature in ("ArchiveScreen", "AnalyticsScreen", "MedicinesScreen", "HealthConnectCard", "BackupPayload"):
     if feature not in main:
         raise SystemExit(f"Required feature missing: {feature}")
