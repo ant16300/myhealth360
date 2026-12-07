@@ -1,5 +1,5 @@
 from pathlib import Path
-root=Path(__file__).resolve().parents[2]
+root=Path(__file__).resolve().parents[2]/'Health360'
 p=root/'app/src/main/java/ru/health360/app/MainActivity.kt'
 s=p.read_text()
 s=s.replace('import androidx.compose.ui.graphics.Color\n','import androidx.compose.ui.graphics.Color\nimport androidx.compose.ui.graphics.Brush\nimport androidx.compose.ui.draw.clip\n')
