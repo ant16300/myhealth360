@@ -73,11 +73,11 @@ private data class LabMarker(val name: String, val value: String, val unit: Stri
 
 private fun parseLabMarkers(text: String): List<LabMarker> {
     val result = mutableListOf<LabMarker>()
-    val number = "[<>≤≥]?\s*-?\d+(?:[,.]\d+)?"
-    val range = "($number)\s*[-–—]\s*($number)"
-    val regex = Regex("^(.{2,65}?)\s+($number)\s*([A-Za-zА-Яа-яµμ%/³^0-9._-]{0,16})\s+" + range + "\s*$", RegexOption.IGNORE_CASE)
+    val number = """[<>≤≥]?\s*-?\d+(?:[,.]\d+)?"""
+    val range = """($number)\s*[-–—]\s*($number)"""
+    val regex = Regex("""^(.{2,65}?)\s+($number)\s*([A-Za-zА-Яа-яµμ%/³^0-9._-]{0,16})\s+""" + range + """\s*$""", RegexOption.IGNORE_CASE)
     text.lines().forEach { raw ->
-        val line = raw.replace(Regex("\s+"), " ").trim().trim('|', '│', '¦')
+        val line = raw.replace(Regex("""\s+"""), " ").trim().trim('|', '│', '¦')
         val match = regex.find(line) ?: return@forEach
         val name = match.groupValues[1].trim().trim(':', '.', '•', '-')
         val value = match.groupValues[2].replace(" ", "")
@@ -91,9 +91,9 @@ private fun parseLabMarkers(text: String): List<LabMarker> {
 }
 
 private fun evaluateLabMarker(valueText: String, referenceText: String): String {
-    fun parse(s: String): Double? = s.replace(',', '.').replace(Regex("^[<>≤≥=\s]+"), "").toDoubleOrNull()
+    fun parse(s: String): Double? = s.replace(',', '.').replace(Regex("""^[<>≤≥=\s]+"""), "").toDoubleOrNull()
     val value = parse(valueText) ?: return "Проверьте значение вручную"
-    val match = Regex("([<>≤≥]?\s*-?\d+(?:[,.]\d+)?)\s*[-–—]\s*([<>≤≥]?\s*-?\d+(?:[,.]\d+)?)").find(referenceText)
+    val match = Regex("""([<>≤≥]?\s*-?\d+(?:[,.]\d+)?)\s*[-–—]\s*([<>≤≥]?\s*-?\d+(?:[,.]\d+)?)""").find(referenceText)
         ?: return "Нет распознанного диапазона"
     val low = parse(match.groupValues[1]) ?: return "Проверьте референс"
     val high = parse(match.groupValues[2]) ?: return "Проверьте референс"
