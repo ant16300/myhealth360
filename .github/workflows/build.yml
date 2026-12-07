@@ -24,7 +24,9 @@ jobs:
           tar -tzf /tmp/health360-source.tar.gz
           tar -xzf /tmp/health360-source.tar.gz
       - name: Apply visual upgrade and launcher icon
-        run: python3 .github/scripts/apply_ui.py
+        run: |
+          echo 'Applying Health360 1.1.0 interface'
+          python3 .github/scripts/apply_ui.py
       - name: Upload restored source for inspection
         uses: actions/upload-artifact@v4
         with:
