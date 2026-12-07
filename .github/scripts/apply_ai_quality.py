@@ -9,11 +9,11 @@ if new not in s:
     s = s.replace(old, new, 1)
 old = '''        if (out.isEmpty()) out += "Могу разобрать давление, пульс, сон, вес, препараты и динамику. Например: «Какое среднее давление за месяц?» или «Сделай общий отчёт»."'''
 new = '''        if (out.isEmpty()) {
-            val queryWords = q.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 4 }
+            val queryWords = q.split(Regex("""[^\p{L}\p{N}]+""")).filter { it.length >= 4 }
             val availableTypes = all.map { it.type }.distinct()
             val matchedTypes = availableTypes.filter { type ->
                 val normalizedType = type.lowercase(Locale.ROOT)
-                q.contains(normalizedType) || normalizedType.split(Regex("[^\\p{L}\\p{N}]+")).any { token -> token.length >= 4 && queryWords.any { it.contains(token) || token.contains(it) } }
+                q.contains(normalizedType) || normalizedType.split(Regex("""[^\p{L}\p{N}]+""")).any { token -> token.length >= 4 && queryWords.any { it.contains(token) || token.contains(it) } }
             }
             if (matchedTypes.isNotEmpty()) {
                 out += "ПОКАЗАТЕЛИ ИЗ ДНЕВНИКА"
