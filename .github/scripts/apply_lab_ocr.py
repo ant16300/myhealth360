@@ -20,7 +20,7 @@ patch('val labels = listOf("Главная", "Дневник", "Препарат
       'val labels = listOf("Главная", "Дневник", "Препараты", "Напоминания", "Аналитика", "Архив", "Анализы", "ИИ")',
       "navigation label")
 patch('val icons = listOf(Icons.Default.Home, Icons.Default.Favorite, Icons.Default.Medication, Icons.Default.Notifications, Icons.Default.Insights, Icons.Default.FolderOpen, Icons.Default.AutoAwesome)',
-      'val icons = listOf(Icons.Default.Home, Icons.Default.Favorite, Icons.Default.Medication, Icons.Default.Notifications, Icons.Default.Insights, Icons.Default.FolderOpen, Icons.Default.DocumentScanner, Icons.Default.AutoAwesome)',
+      'val icons = listOf(Icons.Default.Home, Icons.Default.Favorite, Icons.Default.Medication, Icons.Default.Notifications, Icons.Default.Insights, Icons.Default.FolderOpen, Icons.Default.Description, Icons.Default.AutoAwesome)',
       "navigation icon")
 patch("                else -> LocalHealthAssistantScreen(measurements, medicines, reminders, intakes)",
       "                6 -> LabPhotoScreen()\n                else -> LocalHealthAssistantScreen(measurements, medicines, reminders, intakes)",
