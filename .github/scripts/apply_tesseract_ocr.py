@@ -92,6 +92,7 @@ fun LabPhotoScreen() {
                         val temp = File(tessdataDir, language + ".traineddata.tmp")
                         connection.inputStream.use { input -> temp.outputStream().use { output -> input.copyTo(output) } }
                         if (temp.length() < 1_000_000L) throw IllegalStateException("Файл модели " + language + " повреждён")
+                        if (model.exists()) model.delete()
                         if (!temp.renameTo(model)) throw IllegalStateException("Не удалось сохранить модель " + language)
                     } finally {
                         connection.disconnect()
