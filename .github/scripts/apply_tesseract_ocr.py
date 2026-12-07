@@ -77,25 +77,28 @@ fun LabPhotoScreen() {
                 if (!tessdataDir.exists() && !tessdataDir.mkdirs()) {
                     throw IllegalStateException("Не удалось создать каталог языковой модели")
                 }
-                val model = File(tessdataDir, "rus.traineddata")
-                if (!model.exists() || model.length() < 1_000_000L) {
-                    val connection = URL("https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/rus.traineddata").openConnection() as HttpURLConnection
+                fun ensureModel(language: String) {
+                    val model = File(tessdataDir, language + ".traineddata")
+                    if (model.exists() && model.length() >= 1_000_000L) return
+                    val connection = URL("https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/" + language + ".traineddata").openConnection() as HttpURLConnection
                     connection.connectTimeout = 20000
                     connection.readTimeout = 60000
                     connection.instanceFollowRedirects = true
                     try {
                         connection.connect()
                         if (connection.responseCode != HttpURLConnection.HTTP_OK) {
-                            throw IllegalStateException("Не удалось загрузить русскую модель OCR. HTTP " + connection.responseCode)
+                            throw IllegalStateException("Не удалось загрузить модель " + language + ". HTTP " + connection.responseCode)
                         }
-                        val temp = File(tessdataDir, "rus.traineddata.tmp")
+                        val temp = File(tessdataDir, language + ".traineddata.tmp")
                         connection.inputStream.use { input -> temp.outputStream().use { output -> input.copyTo(output) } }
-                        if (temp.length() < 1_000_000L) throw IllegalStateException("Файл языковой модели повреждён")
-                        if (!temp.renameTo(model)) throw IllegalStateException("Не удалось сохранить языковую модель")
+                        if (temp.length() < 1_000_000L) throw IllegalStateException("Файл модели " + language + " повреждён")
+                        if (!temp.renameTo(model)) throw IllegalStateException("Не удалось сохранить модель " + language)
                     } finally {
                         connection.disconnect()
                     }
                 }
+                ensureModel("rus")
+                ensureModel("eng")
                 bitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
                     ?: throw IllegalStateException("Не удалось прочитать изображение")
                 api = TessBaseAPI()
