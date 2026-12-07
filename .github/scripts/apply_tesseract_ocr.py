@@ -11,6 +11,9 @@ if dep not in gradle:
     if not m:
         raise SystemExit("Cannot find app dependencies block for Tesseract")
     gradle = gradle[:m.end()] + "\n    " + dep + gradle[m.end():]
+# Tesseract now handles Cyrillic and Latin; remove the heavyweight unused ML Kit OCR runtime.
+gradle = gradle.replace('implementation("com.google.mlkit:text-recognition:16.0.1")', "")
+gradle = gradle.replace("implementation('com.google.mlkit:text-recognition:16.0.1')", "")
 gradle_path.write_text(gradle, encoding="utf-8")
 
 settings = next((p for p in [root / "settings.gradle.kts", root / "settings.gradle"] if p.exists()), None)
