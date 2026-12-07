@@ -39,6 +39,10 @@ jobs:
         run: python3 .github/scripts/apply_tesseract_ocr.py
       - name: Add visible app build number
         run: python3 .github/scripts/apply_build_info.py
+      - name: Add structured lab photo analysis and archive saving
+        run: python3 .github/scripts/apply_lab_analysis.py
+      - name: Improve local assistant question routing
+        run: python3 .github/scripts/apply_ai_quality.py
       - name: Upload restored source for inspection
         uses: actions/upload-artifact@v4
         with:
