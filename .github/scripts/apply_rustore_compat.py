@@ -94,9 +94,19 @@ if "AboutInfoCard(\"Совместимость\"" not in main:
 
 gradle_path = app / "build.gradle.kts"
 gradle = gradle_path.read_text(encoding="utf-8")
-code_match = re.search(r"(?m)^(\\s*versionCode\\s*=\\s*)\\d+\\s*$", gradle)
-name_match = re.search(r'(?m)^(\\s*versionName\\s*=\\s*)"[^"]+"\\s*gradle_path.write_text(gradle, encoding="utf-8")
-
+version_lines = gradle.splitlines()
+code_index = next((i for i, line in enumerate(version_lines) if line.strip().startswith("versionCode")), None)
+name_index = next((i for i, line in enumerate(version_lines) if line.strip().startswith("versionName")), None)
+if code_index is None or name_index is None:
+    raise SystemExit("Could not safely locate Android version metadata")
+code_line = version_lines[code_index]
+code_prefix = code_line[:len(code_line) - len(code_line.lstrip())]
+version_lines[code_index] = code_prefix + "versionCode = 11"
+name_line = version_lines[name_index]
+name_prefix = name_line[:len(name_line) - len(name_line.lstrip())]
+version_lines[name_index] = name_prefix + 'versionName = "1.7.0"'
+gradle = "\n".join(version_lines) + "\n"
+gradle_path.write_text(gradle, encoding="utf-8")
 manifest_path = app / "src/main/AndroidManifest.xml"
 manifest = manifest_path.read_text(encoding="utf-8")
 manifest = re.sub(r"\s*<uses-permission android:name=\"android.permission.REQUEST_INSTALL_PACKAGES\"\s*/>", "", manifest)
