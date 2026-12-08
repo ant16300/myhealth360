@@ -192,6 +192,17 @@ paths.mkdir(parents=True, exist_ok=True)
 if "import ru.health360.app.update.AppUpdateManager" not in main:
     main = main.replace("import ru.health360.app.reminders.ReminderScheduler", "import ru.health360.app.reminders.ReminderScheduler\nimport ru.health360.app.update.AppUpdateManager\nimport ru.health360.app.update.AppRelease")
 main = main.replace("        val dao = HealthDatabase.get(this).dao()", "        AppUpdateManager.schedule(this)\n        val dao = HealthDatabase.get(this).dao()", 1)
+main = main.replace(
+    "    LaunchedEffect(reminders) { ReminderScheduler.scheduleAll(context, reminders) }",
+    """    LaunchedEffect(reminders) { ReminderScheduler.scheduleAll(context, reminders) }
+    LaunchedEffect(Unit) {
+        runCatching {
+            withContext(Dispatchers.IO) { AppUpdateManager.check(context) }
+                ?.let { AppUpdateManager.notifyUpdate(context, it) }
+        }
+    }""",
+    1
+)
 main_path.write_text(main, encoding="utf-8")
 
 gradle_path = app / "build.gradle.kts"
