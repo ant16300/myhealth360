@@ -114,13 +114,13 @@ if "import androidx.core.content.pm.PackageInfoCompat" not in main:
         "import androidx.activity.ComponentActivity\nimport androidx.core.content.pm.PackageInfoCompat\n",
         1
     )
-old_header = 'Text("Версия \${packageInfo.versionName ?: "—"}", color = Muted, fontSize = 9.sp)'
-new_header = 'Text("Версия \${packageInfo.versionName ?: "—"} · сборка \${PackageInfoCompat.getLongVersionCode(packageInfo)}", color = Muted, fontSize = 9.sp)'
+old_header = 'Text("Версия ${packageInfo.versionName ?: "—"}", color = Muted, fontSize = 9.sp)'
+new_header = 'Text("Версия ${packageInfo.versionName ?: "—"} · сборка ${PackageInfoCompat.getLongVersionCode(packageInfo)}", color = Muted, fontSize = 9.sp)'
 if new_header not in main:
     if old_header not in main: raise SystemExit("Version header patch point not found")
     main = main.replace(old_header, new_header, 1)
 old_about = 'else -> AboutAppScreen(version = packageInfo.versionName ?: "—")'
-new_about = 'else -> AboutAppScreen(version = "\${packageInfo.versionName ?: "—"} · сборка \${PackageInfoCompat.getLongVersionCode(packageInfo)}")'
+new_about = 'else -> AboutAppScreen(version = "${packageInfo.versionName ?: "—"} · сборка ${PackageInfoCompat.getLongVersionCode(packageInfo)}")'
 if new_about not in main:
     if old_about not in main: raise SystemExit("About screen version patch point not found")
     main = main.replace(old_about, new_about, 1)
