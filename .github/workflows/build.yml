@@ -6,6 +6,9 @@ on:
     branches: [ main ]
 permissions:
   contents: read
+concurrency:
+  group: health360-android-build
+  cancel-in-progress: true
 jobs:
   build:
     if: github.event_name != 'schedule' || github.run_number == 38
