@@ -104,21 +104,44 @@ if "private fun prepareForOcr(source: Bitmap)" not in source:
 
 photo_path.write_text(source, encoding="utf-8")
 
+
+# Show the actual Android build number in the header and About screen.
+main_path = app / "src/main/java/ru/health360/app/MainActivity.kt"
+main = main_path.read_text(encoding="utf-8")
+if "import androidx.core.content.pm.PackageInfoCompat" not in main:
+    main = main.replace(
+        "import androidx.activity.ComponentActivity\n",
+        "import androidx.activity.ComponentActivity\nimport androidx.core.content.pm.PackageInfoCompat\n",
+        1
+    )
+old_header = 'Text("Версия \${packageInfo.versionName ?: "—"}", color = Muted, fontSize = 9.sp)'
+new_header = 'Text("Версия \${packageInfo.versionName ?: "—"} · сборка \${PackageInfoCompat.getLongVersionCode(packageInfo)}", color = Muted, fontSize = 9.sp)'
+if new_header not in main:
+    if old_header not in main: raise SystemExit("Version header patch point not found")
+    main = main.replace(old_header, new_header, 1)
+old_about = 'else -> AboutAppScreen(version = packageInfo.versionName ?: "—")'
+new_about = 'else -> AboutAppScreen(version = "\${packageInfo.versionName ?: "—"} · сборка \${PackageInfoCompat.getLongVersionCode(packageInfo)}")'
+if new_about not in main:
+    if old_about not in main: raise SystemExit("About screen version patch point not found")
+    main = main.replace(old_about, new_about, 1)
+main_path.write_text(main, encoding="utf-8")
+
 # Bump version only after the common RuStore compatibility patch has set 1.7.0.
 gradle_path = app / "build.gradle.kts"
 gradle = gradle_path.read_text(encoding="utf-8")
-gradle = re.sub(r"versionCode\s*=\s*\d+", "versionCode = 12", gradle, count=1)
-gradle = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "1.7.1"', gradle, count=1)
+gradle = re.sub(r"versionCode\s*=\s*\d+", "versionCode = 13", gradle, count=1)
+gradle = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "1.7.2"', gradle, count=1)
 gradle_path.write_text(gradle, encoding="utf-8")
 
 readme_path = root / "README.md"
 readme = readme_path.read_text(encoding="utf-8")
 readme += """
 
-## Обновление 1.7.1
+## Обновление 1.7.2
 - Улучшена обработка фото перед OCR: ограничение размера, увеличение небольших изображений и перевод в оттенки серого.
 - Текст распознаётся в нескольких режимах сегментации страницы; выбирается наиболее информативный результат.
 - Строки анализов без распознанного референсного диапазона больше не отбрасываются целиком — значение и единица остаются доступны для ручной проверки.
+- В шапке и разделе «О приложении» показывается не только версия, но и фактический номер сборки Android-пакета.
 - Исходное изображение не изменяется; автоматические результаты по-прежнему требуют сверки с оригинальным бланком.
 """
 readme_path.write_text(readme, encoding="utf-8")
