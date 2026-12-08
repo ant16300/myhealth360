@@ -7,6 +7,12 @@ new = 'if (allQ || bpQ || trendQ) {'
 if new not in s:
     if old not in s: raise SystemExit("AI intent routing patch point not found")
     s = s.replace(old, new, 1)
+
+old_all = 'val allQ = listOf("отчёт", "сводк", "общее", "здоровь", "состояни", "анализируй", "проанализируй").any(q::contains)'
+new_all = 'val allQ = listOf("отчёт", "сводк", "общее", "здоровь", "состояни", "все данные", "всё", "полный анализ", "общий анализ").any(q::contains)'
+if new_all not in s:
+    if old_all not in s: raise SystemExit("AI global-intent routing patch point not found")
+    s = s.replace(old_all, new_all, 1)
 old = '''        if (out.isEmpty()) out += "Могу разобрать давление, пульс, сон, вес, препараты и динамику. Например: «Какое среднее давление за месяц?» или «Сделай общий отчёт»."'''
 new = '''        if (out.isEmpty()) {
             val queryWords = q.split(Regex("""[^\p{L}\p{N}]+""")).filter { it.length >= 4 }
