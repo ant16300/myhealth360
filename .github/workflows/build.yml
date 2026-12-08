@@ -55,6 +55,14 @@ jobs:
         run: sed -i 's/ android:appCategory="health"//' Health360/app/src/main/AndroidManifest.xml
       - name: Align Java bytecode target
         run: sed -i '/android {/a\\    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }' Health360/app/build.gradle.kts
+      - name: Audit resolved runtime dependencies
+        working-directory: Health360
+        run: |
+          gradle --no-daemon :app:dependencies --configuration debugRuntimeClasspath > /tmp/runtime-dependencies.txt
+          if grep -E 'com\\.google\\.android\\.gms|com\\.google\\.firebase|com\\.google\\.android\\.play' /tmp/runtime-dependencies.txt; then
+            echo "Google Play Services, Firebase or Play Integrity runtime dependency detected"
+            exit 1
+          fi
       - name: Upload final source for inspection
         uses: actions/upload-artifact@v4
         with:
@@ -75,6 +83,24 @@ jobs:
       - name: Build debug APK for device testing only
         working-directory: Health360
         run: gradle --no-daemon assembleDebug
+      - name: Audit APK contents and requested permissions
+        run: |
+          python3 - <<'PY'
+          import re, zipfile
+          apk = "Health360/app/build/outputs/apk/debug/app-debug.apk"
+          with zipfile.ZipFile(apk) as z:
+              dex = b"".join(z.read(n) for n in z.namelist() if re.fullmatch(r"classes(?:[0-9]+)?\\.dex", n))
+              for marker in (b"com/google/android/gms", b"com/google/firebase", b"com/google/android/play/core"):
+                  if marker in dex:
+                      raise SystemExit("APK contains a forbidden Google runtime SDK: " + marker.decode())
+          PY
+          AAPT=$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)
+          "$AAPT" dump permissions Health360/app/build/outputs/apk/debug/app-debug.apk > /tmp/apk-permissions.txt
+          if grep -q 'REQUEST_INSTALL_PACKAGES' /tmp/apk-permissions.txt; then
+            echo "APK requests sideload permission"
+            exit 1
+          fi
+          "$AAPT" dump badging Health360/app/build/outputs/apk/debug/app-debug.apk | grep "sdkVersion:'26'"
       - uses: actions/upload-artifact@v4
         with:
           name: moe-zdorovie-1.7.0-debug-apk
