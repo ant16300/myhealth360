@@ -1,0 +1,99 @@
+name: Publish signed Health360 1.7.6
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-1.7.6.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+concurrency: health360-publish-1-7-6
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TESTED_SHA: 98d486df1653a87308d558665888eaf6b78e5e17
+      TESTED_RUN: '48094924737'
+      CERT_SHA256: 3f7c5f8de5db5278d5a1e80172015592ba809b89db0198d815bfe677d1d0638b
+    steps:
+      - name: Require the tested source and make sure the tag is new
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v1.7.6 >/dev/null 2>&1; then
+            echo "v1.7.6 already exists. Refusing to replace it."
+            exit 1
+          fi
+          gh api "repos/$GH_REPO/actions/runs/$TESTED_RUN" |
+            jq -e --arg sha "$TESTED_SHA" '.head_sha == $sha and .conclusion == "success"'
+          gh api "repos/$GH_REPO/actions/runs/$TESTED_RUN/jobs" |
+            jq -e '[.jobs[] | select(.conclusion == "success") | .name] | (index("upgrade") != null) and (index("build") != null)'
+          gh api "repos/$GH_REPO/compare/$TESTED_SHA...$GITHUB_SHA" |
+            jq -e '.status == "ahead" and ([.files[].filename] == [".github/workflows/release-1.7.6.yml"])'
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build production APK with the existing key
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in RELEASE_KEYSTORE_BASE64 RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then echo "Missing required signing configuration: $name" >&2; exit 1; fi
+          done
+          umask 077
+          RELEASE_KEYSTORE_PATH="$(mktemp "$RUNNER_TEMP/health360-release.XXXXXXXX")"
+          export RELEASE_KEYSTORE_PATH
+          trap 'rm -f -- "$RELEASE_KEYSTORE_PATH"' EXIT
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RELEASE_KEYSTORE_PATH"
+          unset RELEASE_KEYSTORE_BASE64
+          keytool -list -keystore "$RELEASE_KEYSTORE_PATH" -storetype JKS -storepass:env RELEASE_STORE_PASSWORD -alias "$RELEASE_KEY_ALIAS" >/dev/null
+          ./gradlew --no-daemon :app:assembleRelease
+      - name: Verify the production signature, version and APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/release/app-release.apk
+          tools="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          "$tools" verify --verbose --print-certs "$apk" > signer.txt
+          cat signer.txt
+          actual="$(awk '/certificate SHA-256 digest:/ { print tolower($NF) }' signer.txt | sort -u)"
+          [[ "$actual" == "$CERT_SHA256" ]]
+          "${tools%/*}/aapt" dump badging "$apk" > badging.txt
+          grep -F "package: name='ru.health360.app' versionCode='17' versionName='1.7.6'" badging.txt
+          grep -Fx "sdkVersion:'26'" badging.txt
+          "${tools%/*}/aapt" dump permissions "$apk" > permissions.txt
+          ! grep -F 'REQUEST_INSTALL_PACKAGES' permissions.txt
+          mkdir release
+          cp "$apk" release/moe-zdorovie-1.7.6.apk
+          (cd release && sha256sum moe-zdorovie-1.7.6.apk > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - name: Publish to GitHub Releases
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'EOF'
+          ## Что изменилось
+          - Проект переведён на обычную структуру Android с Gradle Wrapper.
+          - Добавлена автоматическая проверка обновления поверх 1.7.5: тестовая запись давления и вложенное фото сохранились на Android 15.
+          - Новых экранов и функций в этой версии нет.
+
+          ## Установка
+          Скачайте `moe-zdorovie-1.7.6.apk`. Требуется Android 8.0 или новее.
+          Релиз подписан тем же ключом, что релиз 1.7.5. Не удаляйте старую версию для обновления. Если у вас тестовая сборка с другой подписью, сначала проверьте перенос данных.
+          EOF
+          gh release create v1.7.6 release/moe-zdorovie-1.7.6.apk release/SHA256SUMS \
+            --target "$GITHUB_SHA" --latest --title "Моё здоровье 1.7.6" --notes-file notes.md
