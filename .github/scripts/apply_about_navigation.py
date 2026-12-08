@@ -125,6 +125,11 @@ about_screen = r"""
                 Spacer(Modifier.width(8.dp))
                 Text("Политика конфиденциальности")
             }
+            OutlinedButton(onClick = { uriHandler.openUri("https://github.com/ant16300/myhealth360/blob/main/TERMS.md") }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.Description, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Условия использования")
+            }
             Text("© Антон Ильинов", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
         }
     }
