@@ -135,6 +135,7 @@ gradle_path.write_text(gradle, encoding="utf-8")
 
 readme_path = root / "README.md"
 readme = readme_path.read_text(encoding="utf-8")
+readme = readme.replace("# Моё здоровье 360", "# Моё здоровье", 1)
 readme += """
 
 ## Обновление 1.7.2
@@ -146,4 +147,4 @@ readme += """
 """
 readme_path.write_text(readme, encoding="utf-8")
 
-print("OCR quality pass applied; version 1.7.1 (versionCode 12)")
+print("OCR quality pass applied; version 1.7.2 (versionCode 13)")
