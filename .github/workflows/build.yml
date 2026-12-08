@@ -130,14 +130,7 @@ jobs:
           target: default
           arch: x86_64
           disable-animations: true
-          script: bash ci/check-upgrade.sh previous/moe-zdorovie-1.7.5.apk
-      - name: Capture the failed test screen
-        if: failure()
-        run: |
-          mkdir -p diagnostics
-          adb logcat -d > diagnostics/logcat.txt || true
-          adb shell uiautomator dump /sdcard/upgrade-window.xml || true
-          adb pull /sdcard/upgrade-window.xml diagnostics/ || true
+          script: bash ci/check-upgrade-with-diagnostics.sh previous/moe-zdorovie-1.7.5.apk
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
