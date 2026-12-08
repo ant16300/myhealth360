@@ -51,6 +51,8 @@ jobs:
         run: python3 .github/scripts/apply_about_navigation.py
       - name: Prepare RuStore-compatible build and audit Google dependencies
         run: python3 .github/scripts/apply_rustore_compat.py
+      - name: Configure optional production release signing
+        run: python3 .github/scripts/apply_release_signing.py
       - name: Fix unsupported Android app category
         run: sed -i 's/ android:appCategory="health"//' Health360/app/src/main/AndroidManifest.xml
       - name: Align Java bytecode target
@@ -105,4 +107,43 @@ jobs:
         with:
           name: moe-zdorovie-1.7.0-debug-apk
           path: Health360/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - name: Check whether production signing secrets are configured
+        id: release_signing
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$RELEASE_STORE_PASSWORD" ] && [ -n "$RELEASE_KEY_ALIAS" ] && [ -n "$RELEASE_KEY_PASSWORD" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "Production signing secrets are not configured; release APK is skipped."
+          fi
+      - name: Build production-signed release APK
+        if: steps.release_signing.outputs.configured == 'true'
+        working-directory: Health360
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/moezdorovie-release.jks"
+          export RELEASE_KEYSTORE_PATH="$RUNNER_TEMP/moezdorovie-release.jks"
+          keytool -list -keystore "$RELEASE_KEYSTORE_PATH" -storetype JKS -storepass "$RELEASE_STORE_PASSWORD" -alias "$RELEASE_KEY_ALIAS" >/dev/null
+          gradle --no-daemon assembleRelease
+      - name: Verify production release signature
+        if: steps.release_signing.outputs.configured == 'true'
+        run: |
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
+          "$APKSIGNER" verify --verbose --print-certs Health360/app/build/outputs/apk/release/app-release.apk
+      - uses: actions/upload-artifact@v4
+        if: steps.release_signing.outputs.configured == 'true'
+        with:
+          name: moe-zdorovie-1.7.0-release-apk
+          path: Health360/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
