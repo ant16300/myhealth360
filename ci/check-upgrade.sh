@@ -40,6 +40,8 @@ adb shell wm dismiss-keyguard
 adb shell mkdir -p /sdcard/Download
 adb push "$root/health360-upgrade-fixture.png" /sdcard/Download/health360-upgrade-fixture.png
 adb install --no-incremental "$root/previous-test.apk"
+# Keep the fixture focused on migration, not the unrelated first-launch prompt.
+adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
 adb install -t --no-incremental "$root/instrumentation-test.apk"
 phase() {
   local mode="$1"
