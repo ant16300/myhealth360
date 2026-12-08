@@ -18,6 +18,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       SOURCE_SHA: 726fcb0b8bbc7ce8db4836ee69ed8782b44c573d
       SOURCE_RUN: '48029770883'
+      APK_SHA256: 9e1197d757ec7d5eb4275ccb97454fe5128d572d8563ee0bed719da76cef0a3a
       CERT_SHA256: 3f7c5f8de5db5278d5a1e80172015592ba809b89db0198d815bfe677d1d0638b
     steps:
       - name: Verify the original build and signed APK
@@ -30,9 +31,10 @@ jobs:
           mapfile -t apks < <(find signed -type f -name '*.apk')
           [[ "${#apks[@]}" -eq 1 ]]
           apk="${apks[0]}"
+          printf '%s  %s\n' "$APK_SHA256" "$apk" | sha256sum -c
           builds="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           "$builds" verify --print-certs "$apk" |
-            awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ { print $NF }' |
+            awk '/certificate SHA-256 digest:/ { print tolower($NF) }' |
             grep -Fx "$CERT_SHA256"
           "${builds%/*}/aapt" dump badging "$apk" > badging.txt
           grep -F "package: name='ru.health360.app' versionCode='16' versionName='1.7.5'" badging.txt
