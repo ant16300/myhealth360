@@ -70,7 +70,7 @@ jobs:
       - name: Upload final source for inspection
         uses: actions/upload-artifact@v4
         with:
-          name: moe-zdorovie-source-1.7.3
+          name: moe-zdorovie-source-1.7.4
           path: Health360/
           if-no-files-found: error
       - name: Restore persistent debug signing key
@@ -106,13 +106,13 @@ jobs:
           fi
           BADGING=$("$AAPT" dump badging Health360/app/build/outputs/apk/debug/app-debug.apk)
           echo "$BADGING" | grep "sdkVersion:'26'"
-          echo "$BADGING" | grep -F "package: name='ru.health360.app' versionCode='14' versionName='1.7.3'"
+          echo "$BADGING" | grep -F "package: name='ru.health360.app' versionCode='15' versionName='1.7.4'"
           echo "$BADGING" | grep -F "application-label:'Моё здоровье'"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
           "$APKSIGNER" verify --verbose Health360/app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: moe-zdorovie-1.7.3-debug-apk
+          name: moe-zdorovie-1.7.4-debug-apk
           path: Health360/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
       - name: Check whether production signing secrets are configured
@@ -151,6 +151,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: steps.release_signing.outputs.configured == 'true'
         with:
-          name: moe-zdorovie-1.7.3-release-apk
+          name: moe-zdorovie-1.7.4-release-apk
           path: Health360/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
