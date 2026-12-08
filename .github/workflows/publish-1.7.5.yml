@@ -1,0 +1,58 @@
+name: Publish signed 1.7.5 APK
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-1.7.5.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+concurrency: publish-health-1-7-5
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE_SHA: 726fcb0b8bbc7ce8db4836ee69ed8782b44c573d
+      SOURCE_RUN: '48029770883'
+      CERT_SHA256: 3f7c5f8de5db5278d5a1e80172015592ba809b89db0198d815bfe677d1d0638b
+    steps:
+      - name: Verify the original build and signed APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$SOURCE_RUN" |
+            jq -e --arg sha "$SOURCE_SHA" '.head_sha == $sha and .conclusion == "success"'
+          gh run download "$SOURCE_RUN" --name moe-zdorovie-1.7.5-release-apk --dir signed
+          mapfile -t apks < <(find signed -type f -name '*.apk')
+          [[ "${#apks[@]}" -eq 1 ]]
+          apk="${apks[0]}"
+          builds="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          "$builds" verify --print-certs "$apk" |
+            awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ { print $NF }' |
+            grep -Fx "$CERT_SHA256"
+          "${builds%/*}/aapt" dump badging "$apk" > badging.txt
+          grep -F "package: name='ru.health360.app' versionCode='16' versionName='1.7.5'" badging.txt
+          mkdir release
+          cp "$apk" release/moe-zdorovie-1.7.5.apk
+          (cd release && sha256sum moe-zdorovie-1.7.5.apk > SHA256SUMS)
+      - name: Publish the verified APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v1.7.5 >/dev/null 2>&1; then
+            echo "Release v1.7.5 already exists. Refusing to overwrite."
+            exit 1
+          fi
+          cat > notes.md <<'EOF'
+          ## Что нового
+          - Улучшена адаптация экранов под разные размеры дисплея.
+
+          **Установка:** скачайте `moe-zdorovie-1.7.5.apk`. Требуется Android 8.0 или новее.
+          Если у вас установлена тестовая версия с отладочной подписью, не удаляйте её, пока не проверите, что записи и вложения перенесены.
+          EOF
+          gh release create v1.7.5 release/moe-zdorovie-1.7.5.apk release/SHA256SUMS \
+            --target "$SOURCE_SHA" --title "Моё здоровье 1.7.5" --notes-file notes.md
