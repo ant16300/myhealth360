@@ -91,7 +91,6 @@ if "AboutInfoCard(\"Совместимость\"" not in main:
     if compat_anchor not in main:
         raise SystemExit("About screen privacy section anchor not found")
     main = main.replace(compat_anchor, compatibility + compat_anchor, 1)
-main = main.replace("    val context = androidx.compose.ui.platform.LocalContext.current\n", "", 1)
 
 gradle_path = app / "build.gradle.kts"
 gradle = gradle_path.read_text(encoding="utf-8")
