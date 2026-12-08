@@ -59,7 +59,7 @@ jobs:
         working-directory: Health360
         run: |
           gradle --no-daemon :app:dependencies --configuration debugRuntimeClasspath > /tmp/runtime-dependencies.txt
-          if grep -E 'com\\.google\\.android\\.gms|com\\.google\\.firebase|com\\.google\\.android\\.play' /tmp/runtime-dependencies.txt; then
+          if grep -E 'com[.]google[.]android[.]gms|com[.]google[.]firebase|com[.]google[.]android[.]play' /tmp/runtime-dependencies.txt; then
             echo "Google Play Services, Firebase or Play Integrity runtime dependency detected"
             exit 1
           fi
@@ -86,10 +86,10 @@ jobs:
       - name: Audit APK contents and requested permissions
         run: |
           python3 - <<'PY'
-          import re, zipfile
+          import zipfile
           apk = "Health360/app/build/outputs/apk/debug/app-debug.apk"
           with zipfile.ZipFile(apk) as z:
-              dex = b"".join(z.read(n) for n in z.namelist() if re.fullmatch(r"classes(?:[0-9]+)?\\.dex", n))
+              dex = b"".join(z.read(n) for n in z.namelist() if n.startswith("classes") and n.endswith(".dex"))
               for marker in (b"com/google/android/gms", b"com/google/firebase", b"com/google/android/play/core"):
                   if marker in dex:
                       raise SystemExit("APK contains a forbidden Google runtime SDK: " + marker.decode())
