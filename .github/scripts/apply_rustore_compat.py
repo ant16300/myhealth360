@@ -81,6 +81,18 @@ if anchor not in main:
 if "Добровольная поддержка автора" not in main:
     main = main.replace(anchor, donation + anchor, 1)
 
+compatibility = '''        item {
+            AboutInfoCard("Совместимость",
+                "Приложение не требует Google Play Services, Google-аккаунта, Firebase или Google Play Integrity. Дневник, лекарства, напоминания, архив и локальный помощник работают на устройстве. Health Connect — необязательная интеграция: если поставщик Health Connect отсутствует, импорт шагов и сна просто недоступен.")
+        }
+'''
+compat_anchor = '        item {\\n            AboutInfoCard("Данные и конфиденциальность",'
+if "AboutInfoCard(\"Совместимость\"" not in main:
+    if compat_anchor not in main:
+        raise SystemExit("About screen privacy section anchor not found")
+    main = main.replace(compat_anchor, compatibility + compat_anchor, 1)
+main = main.replace("    val context = androidx.compose.ui.platform.LocalContext.current\\n", "", 1)
+
 gradle_path = app / "build.gradle.kts"
 gradle = gradle_path.read_text(encoding="utf-8")
 code_match = re.search(r"(?m)^(\\s*versionCode\\s*=\\s*)\\d+\\s*$", gradle)
