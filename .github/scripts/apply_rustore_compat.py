@@ -83,11 +83,96 @@ if "Добровольная поддержка автора" not in main:
 
 gradle_path = app / "build.gradle.kts"
 gradle = gradle_path.read_text(encoding="utf-8")
-if 'versionCode = 10' in gradle and 'versionName = "1.6.2"' in gradle:
-    gradle = gradle.replace('versionCode = 10', 'versionCode = 11', 1)
-    gradle = gradle.replace('versionName = "1.6.2"', 'versionName = "1.7.0"', 1)
-elif 'versionCode = 11' not in gradle or 'versionName = "1.7.0"' not in gradle:
-    raise SystemExit("Unexpected app version; refusing to overwrite version metadata")
+code_match = re.search(r"(?m)^(\\s*versionCode\\s*=\\s*)\\d+\\s*$", gradle)
+name_match = re.search(r'(?m)^(\\s*versionName\\s*=\\s*)"[^"]+"\\s*gradle_path.write_text(gradle, encoding="utf-8")
+
+manifest_path = app / "src/main/AndroidManifest.xml"
+manifest = manifest_path.read_text(encoding="utf-8")
+manifest = re.sub(r"\s*<uses-permission android:name=\"android.permission.REQUEST_INSTALL_PACKAGES\"\s*/>", "", manifest)
+manifest = re.sub(
+    r"\s*<provider\s+android:name=\"androidx.core.content.FileProvider\".*?</provider>",
+    "",
+    manifest,
+    flags=re.S,
+)
+manifest_path.write_text(manifest, encoding="utf-8")
+file_paths = app / "src/main/res/xml/file_paths.xml"
+if file_paths.exists():
+    file_paths.unlink()
+
+health_path = app / "src/main/java/ru/health360/app/health/HealthConnectSync.kt"
+if health_path.exists():
+    health = health_path.read_text(encoding="utf-8")
+    if "Health Connect недоступен" not in health:
+        raise SystemExit("Health Connect unavailable-provider fallback is missing")
+
+# Audit runtime dependencies, not Maven repository names or build-time KSP tooling.
+for forbidden in (
+    "com.google.android.gms:play-services",
+    "com.google.firebase:",
+    "com.google.android.play:integrity",
+    "com.google.android.play:core",
+):
+    if forbidden in gradle:
+        raise SystemExit(f"Forbidden Google Play runtime dependency found: {forbidden}")
+
+main_path.write_text(main, encoding="utf-8")
+if "AppUpdateManager" in main or "AppRelease" in main:
+    raise SystemExit("GitHub sideload updater reference remains in MainActivity")
+if "Добровольная поддержка автора" not in main:
+    raise SystemExit("Donation section was not added")
+if "REQUEST_INSTALL_PACKAGES" in manifest:
+    raise SystemExit("REQUEST_INSTALL_PACKAGES is still present")
+if "versionCode = 11" not in gradle or 'versionName = "1.7.0"' not in gradle:
+    raise SystemExit("Version metadata was not updated")
+print("RuStore compatibility: no GMS runtime SDK, optional Health Connect, RuStore-managed updates, no sideload permission, voluntary support section added")
+, gradle)
+if not code_match or not name_match:
+    raise SystemExit("Could not safely locate Android version metadata")
+gradle = re.sub(r"(?m)^(\\s*versionCode\\s*=\\s*)\\d+\\s*$", r"\\g<1>11", gradle, count=1)
+gradle = re.sub(r'(?m)^(\\s*versionName\\s*=\\s*)"[^"]+"\\s*gradle_path.write_text(gradle, encoding="utf-8")
+
+manifest_path = app / "src/main/AndroidManifest.xml"
+manifest = manifest_path.read_text(encoding="utf-8")
+manifest = re.sub(r"\s*<uses-permission android:name=\"android.permission.REQUEST_INSTALL_PACKAGES\"\s*/>", "", manifest)
+manifest = re.sub(
+    r"\s*<provider\s+android:name=\"androidx.core.content.FileProvider\".*?</provider>",
+    "",
+    manifest,
+    flags=re.S,
+)
+manifest_path.write_text(manifest, encoding="utf-8")
+file_paths = app / "src/main/res/xml/file_paths.xml"
+if file_paths.exists():
+    file_paths.unlink()
+
+health_path = app / "src/main/java/ru/health360/app/health/HealthConnectSync.kt"
+if health_path.exists():
+    health = health_path.read_text(encoding="utf-8")
+    if "Health Connect недоступен" not in health:
+        raise SystemExit("Health Connect unavailable-provider fallback is missing")
+
+# Audit runtime dependencies, not Maven repository names or build-time KSP tooling.
+for forbidden in (
+    "com.google.android.gms:play-services",
+    "com.google.firebase:",
+    "com.google.android.play:integrity",
+    "com.google.android.play:core",
+):
+    if forbidden in gradle:
+        raise SystemExit(f"Forbidden Google Play runtime dependency found: {forbidden}")
+
+main_path.write_text(main, encoding="utf-8")
+if "AppUpdateManager" in main or "AppRelease" in main:
+    raise SystemExit("GitHub sideload updater reference remains in MainActivity")
+if "Добровольная поддержка автора" not in main:
+    raise SystemExit("Donation section was not added")
+if "REQUEST_INSTALL_PACKAGES" in manifest:
+    raise SystemExit("REQUEST_INSTALL_PACKAGES is still present")
+if "versionCode = 11" not in gradle or 'versionName = "1.7.0"' not in gradle:
+    raise SystemExit("Version metadata was not updated")
+print("RuStore compatibility: no GMS runtime SDK, optional Health Connect, RuStore-managed updates, no sideload permission, voluntary support section added")
+, r'\\g<1>"1.7.0"', gradle, count=1)
 gradle_path.write_text(gradle, encoding="utf-8")
 
 manifest_path = app / "src/main/AndroidManifest.xml"
