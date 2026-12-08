@@ -57,7 +57,7 @@ source = source.replace(
 # A lab row may omit a printed reference range. Preserve the value and unit
 # for manual verification instead of silently discarding the whole row.
 old_parser = r'''    val regex = Regex("""^(.{2,65}?)\s+($number)\s*([A-Za-zА-Яа-яµμ%/³^0-9._-]{0,16})\s+""" + range + """\s*$""", RegexOption.IGNORE_CASE)'''
-new_parser = r'''    val regex = Regex("""^(.{2,65}?)\s+($number)\s*([A-Za-zА-Яа-яµμ%/³^._-]{0,16})\s*(?:($number)\s*[-–—]\s*($number))?\s*$""", RegexOption.IGNORE_CASE)'''
+new_parser = r'''    val regex = Regex("""^(.{2,65}?)\s+($number)\s*([A-Za-zА-Яа-яµμ%/³^0-9._-]{0,16}?)\s*(?:($number)\s*[-–—]\s*($number))?\s*$""", RegexOption.IGNORE_CASE)'''
 if old_parser not in source:
     raise SystemExit("Lab marker parser regex not found")
 source = source.replace(old_parser, new_parser, 1)
