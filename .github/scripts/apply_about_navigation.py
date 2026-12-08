@@ -13,43 +13,48 @@ old_nav = '''    Scaffold(containerColor = Bg, bottomBar = {
     }) { padding ->'''
 new_nav = '''    var moreMenuExpanded by remember { mutableStateOf(false) }
     Scaffold(containerColor = Bg, bottomBar = {
-        NavigationBar(containerColor = Panel) {
-            val primary = listOf(
-                Triple("Главная", Icons.Default.Home, 0),
-                Triple("Дневник", Icons.Default.Favorite, 1),
-                Triple("Лекарства", Icons.Default.Medication, 2)
-            )
-            primary.forEach { (label, icon, destination) ->
+        Box {
+            NavigationBar(containerColor = Panel) {
                 NavigationBarItem(
-                    selected = tab == destination,
-                    onClick = { tab = destination; moreMenuExpanded = false },
-                    icon = { Icon(icon, contentDescription = label) },
-                    label = { Text(label, maxLines = 1, softWrap = false, fontSize = 10.sp, fontWeight = if (tab == destination) FontWeight.SemiBold else FontWeight.Normal) }
+                    selected = tab == 0,
+                    onClick = { tab = 0; moreMenuExpanded = false },
+                    icon = { Icon(Icons.Default.Home, contentDescription = "Главная") },
+                    label = { Text("Главная", maxLines = 1, softWrap = false, fontSize = 10.sp) }
                 )
-            }
-            Box {
+                NavigationBarItem(
+                    selected = tab == 1,
+                    onClick = { tab = 1; moreMenuExpanded = false },
+                    icon = { Icon(Icons.Default.Favorite, contentDescription = "Дневник") },
+                    label = { Text("Дневник", maxLines = 1, softWrap = false, fontSize = 10.sp) }
+                )
+                NavigationBarItem(
+                    selected = tab == 2,
+                    onClick = { tab = 2; moreMenuExpanded = false },
+                    icon = { Icon(Icons.Default.Medication, contentDescription = "Лекарства") },
+                    label = { Text("Лекарства", maxLines = 1, softWrap = false, fontSize = 10.sp) }
+                )
                 NavigationBarItem(
                     selected = tab >= 3,
                     onClick = { moreMenuExpanded = true },
                     icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "Ещё") },
-                    label = { Text("Ещё", maxLines = 1, softWrap = false, fontSize = 10.sp, fontWeight = if (tab >= 3) FontWeight.SemiBold else FontWeight.Normal) }
+                    label = { Text("Ещё", maxLines = 1, softWrap = false, fontSize = 10.sp) }
                 )
-                DropdownMenu(expanded = moreMenuExpanded, onDismissRequest = { moreMenuExpanded = false }) {
-                    val moreItems = listOf(
-                        Triple("Напоминания", Icons.Default.Notifications, 3),
-                        Triple("Аналитика", Icons.Default.Insights, 4),
-                        Triple("Архив", Icons.Default.FolderOpen, 5),
-                        Triple("Анализы", Icons.Default.Description, 6),
-                        Triple("ИИ-помощник", Icons.Default.AutoAwesome, 7),
-                        Triple("О приложении", Icons.Default.Info, 8)
+            }
+            DropdownMenu(expanded = moreMenuExpanded, onDismissRequest = { moreMenuExpanded = false }) {
+                val moreItems = listOf(
+                    Triple("Напоминания", Icons.Default.Notifications, 3),
+                    Triple("Аналитика", Icons.Default.Insights, 4),
+                    Triple("Архив", Icons.Default.FolderOpen, 5),
+                    Triple("Анализы", Icons.Default.Description, 6),
+                    Triple("ИИ-помощник", Icons.Default.AutoAwesome, 7),
+                    Triple("О приложении", Icons.Default.Info, 8)
+                )
+                moreItems.forEach { (label, icon, destination) ->
+                    DropdownMenuItem(
+                        text = { Text(label) },
+                        leadingIcon = { Icon(icon, contentDescription = null) },
+                        onClick = { tab = destination; moreMenuExpanded = false }
                     )
-                    moreItems.forEach { (label, icon, destination) ->
-                        DropdownMenuItem(
-                            text = { Text(label) },
-                            leadingIcon = { Icon(icon, contentDescription = null) },
-                            onClick = { tab = destination; moreMenuExpanded = false }
-                        )
-                    }
                 }
             }
         }
