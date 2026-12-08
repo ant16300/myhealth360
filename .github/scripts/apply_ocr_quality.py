@@ -129,8 +129,8 @@ main_path.write_text(main, encoding="utf-8")
 # Bump version only after the common RuStore compatibility patch has set 1.7.0.
 gradle_path = app / "build.gradle.kts"
 gradle = gradle_path.read_text(encoding="utf-8")
-gradle = re.sub(r"versionCode\s*=\s*\d+", "versionCode = 13", gradle, count=1)
-gradle = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "1.7.2"', gradle, count=1)
+gradle = re.sub(r"versionCode\s*=\s*\d+", "versionCode = 14", gradle, count=1)
+gradle = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "1.7.3"', gradle, count=1)
 gradle_path.write_text(gradle, encoding="utf-8")
 
 readme_path = root / "README.md"
@@ -138,13 +138,14 @@ readme = readme_path.read_text(encoding="utf-8")
 readme = readme.replace("# Моё здоровье 360", "# Моё здоровье", 1)
 readme += """
 
-## Обновление 1.7.2
+## Обновление 1.7.3
 - Улучшена обработка фото перед OCR: ограничение размера, увеличение небольших изображений и перевод в оттенки серого.
 - Текст распознаётся в нескольких режимах сегментации страницы; выбирается наиболее информативный результат.
 - Строки анализов без распознанного референсного диапазона больше не отбрасываются целиком — значение и единица остаются доступны для ручной проверки.
 - В шапке и разделе «О приложении» показывается не только версия, но и фактический номер сборки Android-пакета.
+- Исправлена маршрутизация вопросов по отдельным показателям: запросы вроде «проанализируй сатурацию» больше не запускают несвязанный общий отчёт.
 - Исходное изображение не изменяется; автоматические результаты по-прежнему требуют сверки с оригинальным бланком.
 """
 readme_path.write_text(readme, encoding="utf-8")
 
-print("OCR quality pass applied; version 1.7.2 (versionCode 13)")
+print("OCR quality pass applied; version 1.7.3 (versionCode 14)")
