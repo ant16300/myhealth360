@@ -43,6 +43,8 @@ jobs:
         run: python3 .github/scripts/apply_build_info.py
       - name: Add structured lab photo analysis and archive saving
         run: python3 .github/scripts/apply_lab_analysis.py
+      - name: Improve lab photo OCR quality
+        run: python3 .github/scripts/apply_ocr_quality.py
       - name: Improve local assistant question routing
         run: python3 .github/scripts/apply_ai_quality.py
       - name: Add combined pressure and pulse entry, doctor PDF sharing, and app name cleanup
@@ -68,7 +70,7 @@ jobs:
       - name: Upload final source for inspection
         uses: actions/upload-artifact@v4
         with:
-          name: moe-zdorovie-source-1.7.0
+          name: moe-zdorovie-source-1.7.1
           path: Health360/
           if-no-files-found: error
       - name: Restore persistent debug signing key
@@ -105,7 +107,7 @@ jobs:
           "$AAPT" dump badging Health360/app/build/outputs/apk/debug/app-debug.apk | grep "sdkVersion:'26'"
       - uses: actions/upload-artifact@v4
         with:
-          name: moe-zdorovie-1.7.0-debug-apk
+          name: moe-zdorovie-1.7.1-debug-apk
           path: Health360/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
       - name: Check whether production signing secrets are configured
@@ -144,6 +146,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: steps.release_signing.outputs.configured == 'true'
         with:
-          name: moe-zdorovie-1.7.0-release-apk
+          name: moe-zdorovie-1.7.1-release-apk
           path: Health360/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
