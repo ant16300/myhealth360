@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
@@ -31,13 +32,29 @@ class UpgradeTest {
         device.wait(Until.findObject(By.text(label)), wait)
 
     private fun tapLabel(label: String) {
-        val node = text(label) ?: device.wait(Until.findObject(By.desc(label)), 4_000)
-        checkNotNull(node) { "Missing label: $label" }.click()
+        // A Compose recomposition can replace accessibility nodes between lookup and tap.
+        // Look up a fresh node for every retry instead of reusing a stale handle.
+        val until = android.os.SystemClock.uptimeMillis() + 16_000
+        while (android.os.SystemClock.uptimeMillis() < until) {
+            try {
+                val node = device.findObject(By.text(label)) ?: device.findObject(By.desc(label))
+                if (node != null && node.isEnabled) {
+                    val point = node.visibleCenter
+                    check(device.click(point.x, point.y)) { "Input tap failed: $label" }
+                    return
+                }
+            } catch (_: StaleObjectException) {
+                // Screen state is still settling.
+            }
+            android.os.SystemClock.sleep(300)
+        }
+        error("Missing or unstable label: $label")
     }
 
     private fun addThroughSystemPicker() {
         ctx.startActivity(Intent().setClassName(ctx.packageName, "ru.health360.app.MainActivity")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        device.waitForIdle(2_000)
         tapLabel("Ещё")
         tapLabel("Архив")
         tapLabel("Добавить PDF или фото")
