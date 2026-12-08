@@ -190,7 +190,7 @@ paths.mkdir(parents=True, exist_ok=True)
 ''', encoding="utf-8")
 
 if "import ru.health360.app.update.AppUpdateManager" not in main:
-    main = main.replace("import ru.health360.app.reminders.ReminderScheduler", "import ru.health360.app.reminders.ReminderScheduler\nimport ru.health360.app.update.AppUpdateManager")
+    main = main.replace("import ru.health360.app.reminders.ReminderScheduler", "import ru.health360.app.reminders.ReminderScheduler\nimport ru.health360.app.update.AppUpdateManager\nimport ru.health360.app.update.AppRelease")
 main = main.replace("        val dao = HealthDatabase.get(this).dao()", "        AppUpdateManager.schedule(this)\n        val dao = HealthDatabase.get(this).dao()", 1)
 main_path.write_text(main, encoding="utf-8")
 
