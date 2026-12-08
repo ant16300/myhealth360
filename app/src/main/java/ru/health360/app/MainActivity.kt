@@ -1,0 +1,667 @@
+package ru.health360.app
+
+import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.widget.Toast
+import android.graphics.pdf.PdfDocument
+import java.io.ByteArrayOutputStream
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.core.content.pm.PackageInfoCompat
+import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import ru.health360.app.data.*
+import ru.health360.app.ai.LocalHealthAssistantScreen
+import ru.health360.app.ai.LabPhotoScreen
+import ru.health360.app.health.HealthConnectCard
+import com.google.gson.Gson
+import ru.health360.app.reminders.ReminderScheduler
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private val Bg = Color(0xFF091316)
+private val Panel = Color(0xFF142327)
+private val PanelRaised = Color(0xFF1B3034)
+private val Mint = Color(0xFF76E4CF)
+private val Sky = Color(0xFF8CBFFF)
+private val Muted = Color(0xFFA0B6B8)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val dao = HealthDatabase.get(this).dao()
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme(primary = Mint, secondary = Sky, background = Bg, surface = Panel, surfaceVariant = PanelRaised, onBackground = Color.White, onSurface = Color.White)) {
+                HealthApp(dao)
+            }
+        }
+    }
+
+}
+
+@Composable private fun HealthApp(dao: HealthDao) {
+    var tab by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    val measurements by dao.measurements().collectAsStateWithLifecycle(emptyList())
+    val medicines by dao.medicines().collectAsStateWithLifecycle(emptyList())
+    val reminders by dao.reminders().collectAsStateWithLifecycle(emptyList())
+    val intakes by dao.intakes().collectAsStateWithLifecycle(emptyList())
+    val documents by dao.documents().collectAsStateWithLifecycle(emptyList())
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val packageInfo = remember { context.packageManager.getPackageInfo(context.packageName, 0) }
+    var pendingImportBackup by remember { mutableStateOf<BackupPayload?>(null) }
+    LaunchedEffect(reminders) { ReminderScheduler.scheduleAll(context, reminders) }
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(Unit) { if (android.os.Build.VERSION.SDK_INT >= 33) notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
+    val exportBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) scope.launch {
+            runCatching {
+                val payload = BackupPayload(
+                    exportedAt = System.currentTimeMillis(),
+                    measurements = dao.exportMeasurements(), medicines = dao.exportMedicines(),
+                    reminders = dao.exportReminders(), intakes = dao.exportIntakes()
+                )
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(Gson().toJson(payload)) }
+                    ?: error("Не удалось открыть файл для записи")
+                Toast.makeText(context, "Резервная копия сохранена", Toast.LENGTH_LONG).show()
+            }.onFailure { Toast.makeText(context, "Ошибка экспорта: ${it.message}", Toast.LENGTH_LONG).show() }
+        }
+    }
+    val exportCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) scope.launch {
+            runCatching {
+                val rows = dao.exportMeasurements().sortedBy { it.measuredAt }
+                val csv = buildString {
+                    append("Дата и время;Показатель;Значение 1;Значение 2;Единица;Заметка\r\n")
+                    rows.forEach { row ->
+                        val fields = listOf(dateTime(row.measuredAt), row.type, fmt(row.value1), row.value2?.let(::fmt).orEmpty(), row.unit, row.note)
+                        append(fields.joinToString(";") { csvEscape(it) }).append("\r\n")
+                    }
+                }
+                context.contentResolver.openOutputStream(uri)?.use { output ->
+                    output.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
+                    output.write(csv.toByteArray(Charsets.UTF_8))
+                } ?: error("Не удалось записать CSV")
+                Toast.makeText(context, "CSV-файл сохранён (${rows.size} записей)", Toast.LENGTH_LONG).show()
+            }.onFailure { Toast.makeText(context, "Ошибка CSV: ${it.message}", Toast.LENGTH_LONG).show() }
+        }
+    }
+    val exportPdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri != null) scope.launch {
+            runCatching {
+                val rows = dao.exportMeasurements()
+                val meds = dao.exportMedicines()
+                val intakes = dao.exportIntakes()
+                withContext(Dispatchers.IO) {
+                    val pdf = PdfDocument()
+                    val lines = buildList {
+                        add("МОЁ ЗДОРОВЬЕ — ОТЧЁТ ДЛЯ ВРАЧА")
+                        add("Дата формирования: ${dateTime(System.currentTimeMillis())}")
+                        add("Период: вся сохранённая история (${rows.size} измерений)")
+                        val bp = rows.filter { it.type == "Давление" && it.value2 != null }
+                        if (bp.isNotEmpty()) add("Среднее давление: ${bp.map { it.value1 }.average().toInt()}/${bp.mapNotNull { it.value2 }.average().toInt()} мм рт. ст. (${bp.size} измерений)")
+                        val pulseRows = rows.filter { it.type == "Пульс" }
+                        if (pulseRows.isNotEmpty()) add("Средний пульс: ${pulseRows.map { it.value1 }.average().toInt()} уд/мин (${pulseRows.size} измерений)")
+                        add("")
+                        add("ИЗМЕРЕНИЯ И ДИНАМИКА")
+                        rows.forEach { add("${dateTime(it.measuredAt)} | ${it.type}: ${measurementValue(it)}${if (it.note.isBlank()) "" else " | ${it.note}"}") }
+                        add("")
+                        add("ПРЕПАРАТЫ")
+                        meds.forEach { add("${it.name} | ${it.dose} | ${if (it.active) "активен" else "неактивен"} | ${it.schedule}") }
+                        add("")
+                        add("ФАКТИЧЕСКИЙ ПРИЁМ ПРЕПАРАТОВ")
+                        intakes.forEach { add("${dateTime(it.takenAt)} | ${it.medicineName} | ${it.dose}${if (it.note.isBlank()) "" else " | ${it.note}"}") }
+                        add("")
+                        add("Отчёт сформирован локально из записей приложения. Не является медицинским заключением.")
+                    }
+                    val paint = android.graphics.Paint().apply { color = android.graphics.Color.BLACK; textSize = 10f; typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL) }
+                    val titlePaint = android.graphics.Paint(paint).apply { textSize = 16f; isFakeBoldText = true }
+                    val perPage = 65
+                    lines.chunked(perPage).forEachIndexed { pageIndex, pageLines ->
+                        val info = PdfDocument.PageInfo.Builder(595, 842, pageIndex + 1).create()
+                        val page = pdf.startPage(info)
+                        var y = 48f
+                        pageLines.forEachIndexed { index, line ->
+                            page.canvas.drawText(line.take(105), 40f, y, if (pageIndex == 0 && index == 0) titlePaint else paint)
+                            y += 11.5f
+                        }
+                        pdf.finishPage(page)
+                    }
+                    context.contentResolver.openOutputStream(uri)?.use { pdf.writeTo(it) } ?: error("Не удалось записать PDF")
+                    pdf.close()
+                }
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/pdf"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_SUBJECT, "Медицинский отчёт")
+                    putExtra(Intent.EXTRA_TEXT, "Медицинский отчёт из приложения «Моё здоровье»")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(Intent.createChooser(shareIntent, "Отправить отчёт врачу"))
+                Toast.makeText(context, "PDF сохранён. Выберите приложение для отправки — например, MAX, если он установлен.", Toast.LENGTH_LONG).show()
+            }.onFailure { Toast.makeText(context, "Ошибка PDF: ${it.message}", Toast.LENGTH_LONG).show() }
+        }
+    }
+    val importBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            runCatching {
+                val json = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: error("Не удалось прочитать файл")
+                val payload = Gson().fromJson(json, BackupPayload::class.java) ?: error("Файл резервной копии пуст")
+                require(payload.formatVersion == 1) { "Неподдерживаемая версия резервной копии" }
+                pendingImportBackup = payload
+            }.onFailure { Toast.makeText(context, "Ошибка импорта: ${it.message}", Toast.LENGTH_LONG).show() }
+        }
+    }
+    val addDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) runCatching {
+            context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "Медицинский документ"
+            scope.launch { dao.addDocument(HealthDocument(title = name, uri = uri.toString(), mimeType = context.contentResolver.getType(uri) ?: "application/octet-stream")) }
+        }.onFailure { Toast.makeText(context, "Не удалось добавить файл: ${it.message}", Toast.LENGTH_LONG).show() }
+    }
+    var moreMenuExpanded by remember { mutableStateOf(false) }
+    Scaffold(containerColor = Bg, bottomBar = {
+        Box {
+            NavigationBar(containerColor = Panel) {
+                NavigationBarItem(
+                    selected = tab == 0,
+                    onClick = { tab = 0; moreMenuExpanded = false },
+                    icon = { Icon(Icons.Default.Home, contentDescription = "Главная") },
+                    label = { Text("Главная", maxLines = 1, softWrap = false, fontSize = 10.sp) }
+                )
+                NavigationBarItem(
+                    selected = tab == 1,
+                    onClick = { tab = 1; moreMenuExpanded = false },
+                    icon = { Icon(Icons.Default.Favorite, contentDescription = "Дневник") },
+                    label = { Text("Дневник", maxLines = 1, softWrap = false, fontSize = 10.sp) }
+                )
+                NavigationBarItem(
+                    selected = tab == 2,
+                    onClick = { tab = 2; moreMenuExpanded = false },
+                    icon = { Icon(Icons.Default.Medication, contentDescription = "Лекарства") },
+                    label = { Text("Лекарства", maxLines = 1, softWrap = false, fontSize = 10.sp) }
+                )
+                NavigationBarItem(
+                    selected = tab >= 3,
+                    onClick = { moreMenuExpanded = true },
+                    icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "Ещё") },
+                    label = { Text("Ещё", maxLines = 1, softWrap = false, fontSize = 10.sp) }
+                )
+            }
+            DropdownMenu(expanded = moreMenuExpanded, onDismissRequest = { moreMenuExpanded = false }) {
+                val moreItems = listOf(
+                    Triple("Напоминания", Icons.Default.Notifications, 3),
+                    Triple("Аналитика", Icons.Default.Insights, 4),
+                    Triple("Архив", Icons.Default.FolderOpen, 5),
+                    Triple("Анализы", Icons.Default.Description, 6),
+                    Triple("ИИ-помощник", Icons.Default.AutoAwesome, 7),
+                    Triple("О приложении", Icons.Default.Info, 8)
+                )
+                moreItems.forEach { (label, icon, destination) ->
+                    DropdownMenuItem(
+                        text = { Text(label) },
+                        leadingIcon = { Icon(icon, contentDescription = null) },
+                        onClick = { tab = destination; moreMenuExpanded = false }
+                    )
+                }
+            }
+        }
+    }) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(Mint, Color(0xFF3A9D98)))), contentAlignment = Alignment.Center) { Icon(Icons.Default.Favorite, null, tint = Color(0xFF08201F), modifier = Modifier.size(23.dp)) }
+                Column(Modifier.weight(1f).padding(start = 11.dp)) { Text("МОЁ ЗДОРОВЬЕ", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp); Text("Личный журнал здоровья", color = Muted, fontSize = 11.sp); Text("Версия ${packageInfo.versionName ?: "—"} · сборка ${PackageInfoCompat.getLongVersionCode(packageInfo)}", color = Muted, fontSize = 9.sp) }
+                Surface(color = Mint.copy(alpha = 0.12f), shape = RoundedCornerShape(50)) { Text("●  ЛОКАЛЬНО", color = Mint, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) }
+            }
+            when (tab) {
+                0 -> HomeScreen(measurements, medicines.count { it.active }, reminders, onOpenDiary = { tab = 1 }, onOpenReminders = { tab = 3 })
+                1 -> MeasurementsScreen(measurements, onAdd = { records -> scope.launch { records.forEach { dao.addMeasurement(it) } } }, onDelete = { item -> scope.launch { dao.deleteMeasurement(item) } })
+                2 -> MedicinesScreen(medicines, intakes, onSave = { scope.launch { dao.saveMedicine(it) } }, onDelete = { scope.launch { dao.deleteMedicine(it) } }, onToggle = { scope.launch { dao.saveMedicine(it.copy(active = !it.active)) } }, onTake = { med -> scope.launch { dao.addIntake(MedicationIntake(medicineId = med.id, medicineName = med.name, dose = med.dose)) } })
+                3 -> RemindersScreen(reminders, onSave = { scope.launch { dao.saveReminder(it) } }, onDelete = { scope.launch { dao.deleteReminder(it) } }, onToggle = { scope.launch { dao.saveReminder(it.copy(enabled = !it.enabled)) } })
+                4 -> AnalyticsScreen(measurements, intakes, dao, onExport = { exportBackup.launch("health360-backup.json") }, onImport = { importBackup.launch(arrayOf("application/json", "text/*")) }, onPdf = { exportPdf.launch("health360-report.pdf") }, onCsv = { exportCsv.launch("health360-measurements.csv") })
+                5 -> ArchiveScreen(documents, onAdd = { addDocument.launch(arrayOf("application/pdf", "image/*")) }, onOpen = { uri -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(uri), "*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }.onFailure { Toast.makeText(context, "Не найдено приложение для открытия файла", Toast.LENGTH_LONG).show() } }, onDelete = { id -> scope.launch { dao.deleteDocument(id) } })
+                6 -> LabPhotoScreen(dao)
+                7 -> LocalHealthAssistantScreen(measurements, medicines, reminders, intakes)
+                else -> AboutAppScreen(version = "${packageInfo.versionName ?: "—"} · сборка ${PackageInfoCompat.getLongVersionCode(packageInfo)}")
+            }
+        }
+    }
+    pendingImportBackup?.let { payload ->
+        AlertDialog(
+            onDismissRequest = { pendingImportBackup = null },
+            title = { Text("Восстановить резервную копию?") },
+            text = { Text("Текущие измерения (${measurements.size}), препараты (${medicines.size}), напоминания (${reminders.size}) и журнал приёма будут заменены данными из файла: ${payload.measurements.size} измерений, ${payload.medicines.size} препаратов, ${payload.reminders.size} напоминаний. Документы архива в копию не входят.") },
+            confirmButton = { TextButton(onClick = {
+                pendingImportBackup = null
+                scope.launch {
+                    runCatching {
+                        dao.replaceBackup(payload.measurements, payload.medicines, payload.reminders, payload.intakes)
+                        Toast.makeText(context, "Данные восстановлены. Документы архива нужно добавить повторно.", Toast.LENGTH_LONG).show()
+                    }.onFailure { Toast.makeText(context, "Ошибка восстановления: ${it.message}", Toast.LENGTH_LONG).show() }
+                }
+            }) { Text("Заменить данные") } },
+            dismissButton = { TextButton(onClick = { pendingImportBackup = null }) { Text("Отмена") } }
+        )
+    }
+}
+
+private fun csvEscape(value: String): String = "\"${value.replace("\"", "\"\"")}\""
+
+
+@Composable private fun ScreenTitle(title: String, subtitle: String) {
+    Text(title, fontSize = 25.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp, bottom = 3.dp))
+    Text(subtitle, color = Muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 12.dp))
+}
+@Composable private fun InfoCard(title: String, value: String, caption: String) {
+    Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.padding(15.dp)) { Text(title, color = Muted, fontSize = 13.sp); Text(value, fontSize = 24.sp, fontWeight = FontWeight.Bold); Text(caption, color = Muted, fontSize = 12.sp) }
+    }
+}
+@Composable private fun HomeScreen(data: List<Measurement>, meds: Int, reminders: List<Reminder>, onOpenDiary: () -> Unit, onOpenReminders: () -> Unit) {
+    val pressure=data.firstOrNull { it.type=="Давление" && it.value2!=null }
+    val pulse=data.firstOrNull { it.type=="Пульс" }; val weight=data.firstOrNull { it.type=="Вес" }
+    val next=reminders.filter { it.enabled }.minByOrNull { it.hour*60+it.minute }
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement=Arrangement.spacedBy(12.dp), contentPadding=PaddingValues(bottom=18.dp)) {
+        item { Card(Modifier.fillMaxWidth(), shape=RoundedCornerShape(26.dp), colors=CardDefaults.cardColors(containerColor=PanelRaised)) {
+            Box(Modifier.background(Brush.linearGradient(listOf(Color(0xFF1E4847),Color(0xFF142B32),Color(0xFF18232B)))).padding(20.dp)) { Column {
+                Row(verticalAlignment=Alignment.CenterVertically) { Text("ВАШЕ ЗДОРОВЬЕ",color=Mint,fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.sp); Spacer(Modifier.weight(1f)); Icon(Icons.Default.Favorite,null,tint=Mint,modifier=Modifier.size(25.dp)) }
+                Text("Всё важное\nв одном месте",fontSize=27.sp,lineHeight=31.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=15.dp))
+                Text("Показатели, препараты и напоминания — в локальном журнале устройства.",color=Color(0xFFC0D5D4),fontSize=12.sp,lineHeight=18.sp,modifier=Modifier.padding(top=7.dp))
+                Row(Modifier.padding(top=15.dp),verticalAlignment=Alignment.CenterVertically) { Icon(Icons.Default.Lock,null,tint=Mint,modifier=Modifier.size(15.dp)); Text("  Данные хранятся в локальной базе приложения",color=Mint,fontSize=11.sp) }
+            } }
+        } }
+        item { Row(horizontalArrangement=Arrangement.spacedBy(9.dp)) {
+            MiniStat("ЗАПИСИ",data.size.toString(),Icons.Default.Favorite,Modifier.weight(1f)); MiniStat("ПРЕПАРАТЫ",meds.toString(),Icons.Default.Medication,Modifier.weight(1f)); MiniStat("НАПОМИНАНИЯ",reminders.count { it.enabled }.toString(),Icons.Default.Notifications,Modifier.weight(1f))
+        } }
+        item { Text("Последние показатели",fontSize=17.sp,fontWeight=FontWeight.Bold) }
+        item { PressureHistoryCard(data) }
+        item { if(pressure==null && pulse==null && weight==null) Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(20.dp)) {
+            Column(Modifier.fillMaxWidth().padding(18.dp),horizontalAlignment=Alignment.CenterHorizontally) { Icon(Icons.Default.Favorite,null,tint=Mint,modifier=Modifier.size(34.dp)); Text("Пока нет измерений",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=8.dp)); Text("Добавьте первое значение — здесь появится сводка.",color=Muted,fontSize=12.sp); Button(onClick=onOpenDiary,modifier=Modifier.padding(top=10.dp)){Icon(Icons.Default.Add,null);Spacer(Modifier.width(6.dp));Text("Добавить запись")} }
+        } else Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            pressure?.let { MetricCard("Давление",measurementValue(it),dateTime(it.measuredAt),Icons.Default.Favorite,Modifier.fillMaxWidth()) }
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) { pulse?.let { MetricCard("Пульс",measurementValue(it),"Последняя запись",Icons.Default.Favorite,Modifier.weight(1f)) }; weight?.let { MetricCard("Вес",measurementValue(it),"Последняя запись",Icons.Default.FitnessCenter,Modifier.weight(1f)) } }
+        } }
+        item { Row(horizontalArrangement=Arrangement.spacedBy(9.dp)) {
+            Button(onClick=onOpenDiary,modifier=Modifier.weight(1f),shape=RoundedCornerShape(15.dp)){Icon(Icons.Default.Add,null);Spacer(Modifier.width(6.dp));Text("Записать")}
+            OutlinedButton(onClick=onOpenReminders,modifier=Modifier.weight(1f),shape=RoundedCornerShape(15.dp)){Icon(Icons.Default.Notifications,null);Spacer(Modifier.width(6.dp));Text("Напоминания")}
+        } }
+        item { Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(18.dp)) { Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
+            Icon(Icons.Default.Alarm,null,tint=Mint,modifier=Modifier.size(22.dp)); Column(Modifier.weight(1f).padding(start=12.dp)){Text("Ближайшее напоминание",color=Muted,fontSize=11.sp);Text(next?.let { "${it.title} · ${String.format(Locale.getDefault(),"%02d:%02d",it.hour,it.minute)}" } ?: "Пока не настроено",fontWeight=FontWeight.SemiBold,fontSize=13.sp)}; IconButton(onClick=onOpenReminders){Icon(Icons.Default.ChevronRight,"Открыть",tint=Mint)}
+        } } }
+        item { Text("Недавняя история",fontSize=17.sp,fontWeight=FontWeight.Bold) }
+        items(data.take(4)) { row -> Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)) { Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically) { Column(Modifier.weight(1f)){Text(row.type,fontWeight=FontWeight.SemiBold,fontSize=13.sp);Text(dateTime(row.measuredAt),color=Muted,fontSize=10.sp)};Text(measurementValue(row),color=Mint,fontWeight=FontWeight.Bold,fontSize=15.sp) } } }
+    }
+}
+
+@Composable private fun MiniStat(label:String,value:String,icon:androidx.compose.ui.graphics.vector.ImageVector,modifier:Modifier=Modifier) {
+    Card(modifier,colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(17.dp)){Column(Modifier.fillMaxWidth().padding(11.dp)){Icon(icon,null,tint=Mint,modifier=Modifier.size(17.dp));Text(value,fontSize=22.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=6.dp));Text(label,color=Muted,fontSize=8.sp,fontWeight=FontWeight.Bold,maxLines=1)}}
+}
+@Composable private fun MetricCard(title:String,value:String,caption:String,icon:androidx.compose.ui.graphics.vector.ImageVector,modifier:Modifier) {
+    Card(modifier,colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(19.dp)){Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(Mint.copy(alpha=.12f)),contentAlignment=Alignment.Center){Icon(icon,null,tint=Mint)};Column(Modifier.weight(1f).padding(start=11.dp)){Text(title,color=Muted,fontSize=11.sp);Text(value,fontSize=if(title=="Давление")22.sp else 17.sp,fontWeight=FontWeight.Bold);Text(caption,color=Muted,fontSize=10.sp)}}}
+}
+
+@Composable private fun PressureHistoryCard(data: List<Measurement>) {
+    val rows = data.filter { it.type == "Давление" && it.value2 != null }.take(5)
+    Card(Modifier.fillMaxWidth(), colors=CardDefaults.cardColors(containerColor=Panel), shape=RoundedCornerShape(20.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Icon(Icons.Default.ShowChart, null, tint=Mint, modifier=Modifier.size(20.dp))
+                Text("  Динамика давления", fontWeight=FontWeight.Bold, fontSize=15.sp)
+                Spacer(Modifier.weight(1f))
+                Text(rows.size.toString() + " записей", color=Muted, fontSize=10.sp)
+            }
+            Text("Последние измерения из вашего дневника", color=Muted, fontSize=11.sp, modifier=Modifier.padding(top=4.dp,bottom=8.dp))
+            if (rows.isEmpty()) {
+                Text("Добавьте измерение давления — история появится здесь.", color=Muted, fontSize=12.sp)
+            } else {
+                rows.forEachIndexed { index, row ->
+                    Row(Modifier.fillMaxWidth().padding(vertical=7.dp), verticalAlignment=Alignment.CenterVertically) {
+                        Box(Modifier.size(7.dp).clip(androidx.compose.foundation.shape.CircleShape).background(if(index==0) Mint else Muted))
+                        Column(Modifier.weight(1f).padding(start=10.dp)) {
+                            Text(measurementValue(row), fontWeight=FontWeight.SemiBold, fontSize=14.sp)
+                            Text(dateTime(row.measuredAt), color=Muted, fontSize=10.sp)
+                        }
+                        if(index==0) Text("ПОСЛЕДНЕЕ", color=Mint, fontSize=9.sp, fontWeight=FontWeight.Bold)
+                    }
+                    if(index != rows.lastIndex) Divider(color=Muted.copy(alpha=.15f))
+                }
+            }
+        }
+    }
+}
+
+
+private fun measurementValue(m: Measurement) = if (m.value2 != null) "${fmt(m.value1)}/${fmt(m.value2)} ${m.unit}" else "${fmt(m.value1)} ${m.unit}"
+private fun fmt(v: Double) = if (v % 1.0 == 0.0) v.toInt().toString() else String.format(Locale.getDefault(), "%.1f", v)
+private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.getDefault()).format(Date(t))
+
+@Composable private fun MeasurementsScreen(items: List<Measurement>, onAdd: (List<Measurement>) -> Unit, onDelete: (Measurement) -> Unit) {
+    var show by remember { mutableStateOf(false) }
+    ScreenTitle("Дневник показателей", "Давление, пульс, вес, талия, сон, шаги, вода, тренировки и самочувствие")
+    Button(onClick = { show = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Добавить измерение") }
+    LazyColumn { items(items, key = { it.id }) { item ->
+        Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Row(Modifier.padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(item.type, color = Muted, fontSize = 13.sp)
+                    Text(measurementValue(item), fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                    Text(dateTime(item.measuredAt) + if (item.note.isNotBlank()) " · ${item.note}" else "", color = Muted, fontSize = 11.sp)
+                }
+                IconButton(onClick = { onDelete(item) }) { Icon(Icons.Default.Delete, "Удалить запись", tint = Muted) }
+            }
+        }
+    } }
+    if (show) MeasurementDialog(onDismiss = { show = false }, onSave = { onAdd(it); show = false })
+}
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable private fun MeasurementDialog(onDismiss: () -> Unit, onSave: (List<Measurement>) -> Unit) {
+    var type by remember { mutableStateOf("Давление") }; var a by remember { mutableStateOf("") }; var b by remember { mutableStateOf("") }; var pulse by remember { mutableStateOf("") }; var note by remember { mutableStateOf("") }
+    val unit = when (type) { "Вес" -> "кг"; "Талия" -> "см"; "Пульс" -> "уд/мин"; "Температура" -> "°C"; "Глюкоза" -> "ммоль/л"; "Сон" -> "ч"; "Шаги" -> "шагов"; "Вода" -> "мл"; "Тренировка" -> "мин"; "Самочувствие", "Настроение" -> "балл/5"; else -> "мм рт. ст." }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Новое измерение") }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            var expanded by remember { mutableStateOf(false) }
+            ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+                OutlinedTextField(type, {}, readOnly = true, label = { Text("Показатель") }, modifier = Modifier.menuAnchor().fillMaxWidth())
+                ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { listOf("Давление", "Пульс", "Вес", "Талия", "Температура", "Глюкоза", "Сон", "Шаги", "Вода", "Тренировка", "Самочувствие", "Настроение").forEach { DropdownMenuItem(text = { Text(it) }, onClick = { type = it; expanded = false }) } }
+            }
+            OutlinedTextField(a, { a = it }, label = { Text(if (type == "Давление") "Верхнее" else "Значение") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+            if (type == "Давление") {
+                OutlinedTextField(b, { b = it }, label = { Text("Нижнее давление") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+                OutlinedTextField(pulse, { pulse = it }, label = { Text("Пульс, уд/мин (необязательно)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+            }
+            OutlinedTextField(note, { note = it }, label = { Text("Заметка (необязательно)") }, singleLine = true)
+        }
+    }, confirmButton = { TextButton(onClick = {
+        val av = a.replace(',', '.').toDoubleOrNull()
+        val bv = if (type == "Давление") b.replace(',', '.').toDoubleOrNull() else null
+        val pv = if (type == "Давление" && pulse.isNotBlank()) pulse.replace(',', '.').toDoubleOrNull() else null
+        if (av != null && (type != "Давление" || bv != null) && (pulse.isBlank() || pv != null)) {
+            val timestamp = System.currentTimeMillis()
+            val records = mutableListOf(Measurement(type = type, value1 = av, value2 = bv, unit = unit, note = note, measuredAt = timestamp))
+            if (type == "Давление" && pv != null) records += Measurement(type = "Пульс", value1 = pv, unit = "уд/мин", note = "Записан вместе с давлением", measuredAt = timestamp)
+            onSave(records)
+        }
+    }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
+}
+
+@Composable private fun MedicinesScreen(items: List<Medicine>, intakes: List<MedicationIntake>, onSave: (Medicine) -> Unit, onDelete: (Long) -> Unit, onToggle: (Medicine) -> Unit, onTake: (Medicine) -> Unit) {
+    var show by remember { mutableStateOf(false) }
+    val dayStart = java.util.Calendar.getInstance().apply { set(java.util.Calendar.HOUR_OF_DAY,0); set(java.util.Calendar.MINUTE,0); set(java.util.Calendar.SECOND,0); set(java.util.Calendar.MILLISECOND,0) }.timeInMillis
+    val today = intakes.filter { it.takenAt >= dayStart }
+    ScreenTitle("Препараты", "Список, схема и журнал фактического приёма")
+    Card(Modifier.fillMaxWidth().padding(bottom=8.dp), colors=CardDefaults.cardColors(containerColor=Panel), shape=RoundedCornerShape(16.dp)) { Column(Modifier.padding(14.dp)) { Text("Приём сегодня", color=Muted, fontSize=12.sp); Text("${today.size} отметок", color=Mint, fontSize=22.sp, fontWeight=FontWeight.Bold); Text("Отмечайте только фактически принятые препараты.", color=Muted, fontSize=11.sp) } }
+    Button(onClick = { show = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Добавить препарат") }
+    LazyColumn { items(items, key = { it.id }) { item ->
+        val takenToday = today.count { it.medicineId == item.id }
+        Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Column(Modifier.padding(13.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(item.name, fontWeight = FontWeight.Bold); Text(item.dose.ifBlank { "Дозировка не указана" }, color = Mint); if (item.schedule.isNotBlank()) Text("График: ${item.schedule}", color = Muted, fontSize = 11.sp); if (item.instructions.isNotBlank()) Text(item.instructions, color = Muted, fontSize = 12.sp) }; Switch(item.active, { onToggle(item) }); IconButton(onClick = { onDelete(item.id) }) { Icon(Icons.Default.Delete, "Удалить") } }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text("Сегодня: $takenToday приём(ов)", color = Muted, fontSize = 11.sp, modifier = Modifier.weight(1f)); Button(onClick = { onTake(item) }, enabled = item.active) { Icon(Icons.Default.Check, null); Spacer(Modifier.width(5.dp)); Text("Отметить приём") } }
+            }
+        }
+    } }
+    if (show) MedicineDialog(onDismiss = { show = false }, onSave = { onSave(it); show = false })
+}
+
+@Composable private fun MedicineDialog(onDismiss: () -> Unit, onSave: (Medicine) -> Unit) {
+    var name by remember { mutableStateOf("") }; var dose by remember { mutableStateOf("") }; var instructions by remember { mutableStateOf("") }; var schedule by remember { mutableStateOf("") }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Новый препарат") }, text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { OutlinedTextField(name, { name = it }, label = { Text("Название") }); OutlinedTextField(dose, { dose = it }, label = { Text("Дозировка") }); OutlinedTextField(schedule, { schedule = it }, label = { Text("Время приёма, например 08:00, 20:00") }); OutlinedTextField(instructions, { instructions = it }, label = { Text("Комментарий / схема") }) } }, confirmButton = { TextButton(onClick = { if (name.isNotBlank()) onSave(Medicine(name = name.trim(), dose = dose.trim(), instructions = instructions.trim(), schedule = schedule.trim())) }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
+}
+
+@Composable private fun RemindersScreen(items: List<Reminder>, onSave: (Reminder) -> Unit, onDelete: (Long) -> Unit, onToggle: (Reminder) -> Unit) {
+    var show by remember { mutableStateOf(false) }
+    ScreenTitle("Напоминания", "Свободные названия, время и выбор дней недели")
+    Button(onClick = { show = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Создать напоминание") }
+    LazyColumn { items(items, key = { it.id }) { r -> Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = Panel)) { Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(r.title, fontWeight = FontWeight.Bold); Text(String.format(Locale.getDefault(), "%02d:%02d", r.hour, r.minute), color = Mint); Text(r.details, color = Muted, fontSize = 12.sp); Text(daysLabel(r.weekdaysMask), color = Muted, fontSize = 11.sp) }; Switch(r.enabled, { onToggle(r) }); IconButton(onClick = { onDelete(r.id) }) { Icon(Icons.Default.Delete, "Удалить") } } } } }
+    if (show) ReminderDialog(onDismiss = { show = false }, onSave = { onSave(it); show = false })
+}
+private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"); return names.filterIndexed { i, _ -> mask and (1 shl i) != 0 }.joinToString(" · ").ifBlank { "Дни не выбраны" } }
+@Composable private fun ReminderDialog(onDismiss: () -> Unit, onSave: (Reminder) -> Unit) {
+    var title by remember { mutableStateOf("") }; var details by remember { mutableStateOf("") }; var hour by remember { mutableStateOf("09") }; var minute by remember { mutableStateOf("00") }; var mask by remember { mutableIntStateOf(127) }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Новое напоминание") }, text = { Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        OutlinedTextField(title, { title = it }, label = { Text("Название") }, singleLine = true)
+        OutlinedTextField(details, { details = it }, label = { Text("Описание") }, singleLine = true)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedTextField(hour, { hour = it.take(2).filter(Char::isDigit) }, label = { Text("Часы") }, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)); OutlinedTextField(minute, { minute = it.take(2).filter(Char::isDigit) }, label = { Text("Минуты") }, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)) }
+        Text("Повторять в дни:", color = Mint, fontWeight = FontWeight.SemiBold)
+        listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс").forEachIndexed { i, day -> Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(mask and (1 shl i) != 0, { mask = if (it) mask or (1 shl i) else mask and (1 shl i).inv() }); Text(day) } }
+    } }, confirmButton = { TextButton(onClick = { val h = hour.toIntOrNull(); val m = minute.toIntOrNull(); if (title.isNotBlank() && h != null && m != null && h in 0..23 && m in 0..59 && mask != 0) onSave(Reminder(title = title.trim(), details = details.trim(), hour = h, minute = m, weekdaysMask = mask)) }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
+}
+
+@Composable private fun TrendChart(values: List<Double>) {
+    val low = (values.minOrNull() ?: 0.0) - 5.0
+    val high = (values.maxOrNull() ?: 1.0) + 5.0
+    Card(Modifier.fillMaxWidth().height(170.dp), colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+        Canvas(Modifier.fillMaxSize().padding(16.dp)) {
+            val left = 8f; val right = size.width - 8f; val top = 8f; val bottom = size.height - 8f
+            for (i in 0..3) {
+                val y = top + (bottom - top) * i / 3f
+                drawLine(Muted.copy(alpha = 0.18f), androidx.compose.ui.geometry.Offset(left, y), androidx.compose.ui.geometry.Offset(right, y), 1f)
+            }
+            val range = (high - low).coerceAtLeast(1.0)
+            val path = Path()
+            values.forEachIndexed { index, value ->
+                val x = left + (right - left) * index / (values.size - 1).coerceAtLeast(1)
+                val y = bottom - ((value - low) / range).toFloat() * (bottom - top)
+                if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                drawCircle(Mint, 4f, androidx.compose.ui.geometry.Offset(x, y))
+            }
+            drawPath(path, Mint, style = Stroke(width = 3f))
+        }
+    }
+}
+
+@Composable private fun AnalyticsScreen(items: List<Measurement>, intakes: List<MedicationIntake>, dao: HealthDao, onExport: () -> Unit, onImport: () -> Unit, onPdf: () -> Unit, onCsv: () -> Unit) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    var period by remember { mutableIntStateOf(30) }
+    val cutoff = System.currentTimeMillis() - period.toLong() * 24L * 60L * 60L * 1000L
+    val filtered = items.filter { it.measuredAt >= cutoff }
+    ScreenTitle("Аналитика", "Локальная сводка и динамика без постановки диагнозов")
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf(30,90,365).forEach { days -> FilterChip(selected = period == days, onClick = { period = days }, label = { Text("$days дней") }) } }
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = onExport, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.FileDownload, null); Spacer(Modifier.width(3.dp)); Text("Бэкап") }
+        OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.FileUpload, null); Spacer(Modifier.width(3.dp)); Text("Импорт") }
+        OutlinedButton(onClick = onPdf, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.PictureAsPdf, null); Spacer(Modifier.width(3.dp)); Text("Отчёт врачу") }
+    }
+    OutlinedButton(onClick = onCsv, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.TableChart, null); Spacer(Modifier.width(7.dp)); Text("Экспорт измерений в CSV (Excel)") }
+    if (filtered.isEmpty()) Text("За выбранный период записей нет.", color = Muted, modifier = Modifier.padding(top = 18.dp))
+    val pressure = filtered.filter { it.type == "Давление" && it.value2 != null }.sortedBy { it.measuredAt }
+    if (pressure.isNotEmpty()) {
+        val avgTop = pressure.map { it.value1 }.average(); val avgBottom = pressure.mapNotNull { it.value2 }.average()
+        InfoCard("Среднее давление", "${avgTop.toInt()}/${if (avgBottom.isNaN()) "—" else avgBottom.toInt()} мм рт. ст.", "По ${pressure.size} сохранённым измерениям за $period дней")
+        if (pressure.size >= 2) { Text("Динамика давления", color = Mint, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp, bottom = 6.dp)); TrendChart(pressure.takeLast(30).map { it.value1 }) }
+    }
+    filtered.groupBy { it.type }.toSortedMap().forEach { (type, list) ->
+        val sorted = list.sortedBy { it.measuredAt }; val latest = sorted.last(); val first = sorted.first()
+        InfoCard(type, measurementValue(latest), "Записей: ${list.size} · С ${dateTime(first.measuredAt)}")
+        if (list.size >= 2 && type != "Давление") { Text("Динамика: ${fmt(first.value1)} → ${fmt(latest.value1)} ${latest.unit}", color = Mint, fontSize = 12.sp) ; TrendChart(sorted.takeLast(30).map { it.value1 }) }
+    }
+    val recentPressure = pressure.takeLast(7)
+    val insights = buildList {
+        if (recentPressure.isNotEmpty()) {
+            val latest = recentPressure.last()
+            if (latest.value1 >= 140 || (latest.value2 ?: 0.0) >= 90) add("Последнее давление выше обычного ориентира. Повторите измерение после 5 минут покоя и оценивайте серию, а не одно значение.")
+            else add("Последнее сохранённое давление: ${measurementValue(latest)}. Для оценки тенденции продолжайте измерять в одинаковых условиях.")
+            if (recentPressure.size >= 3) { val delta = recentPressure.last().value1 - recentPressure.first().value1; if (kotlin.math.abs(delta) >= 10) add(if (delta > 0) "В последних записях верхнее давление выросло примерно на ${delta.toInt()} мм рт. ст." else "В последних записях верхнее давление снизилось примерно на ${(-delta).toInt()} мм рт. ст.") }
+        }
+        val sleep = filtered.filter { it.type == "Сон" }.sortedBy { it.measuredAt }
+        if (sleep.size >= 2) add("Средняя длительность сна по внесённым записям: ${String.format(Locale.getDefault(), "%.1f", sleep.map { it.value1 }.average())} ч.")
+        val weight = filtered.filter { it.type == "Вес" }.sortedBy { it.measuredAt }
+        if (weight.size >= 2) add("Изменение веса между первой и последней записью: ${String.format(Locale.getDefault(), "%+.1f", weight.last().value1 - weight.first().value1)} кг.")
+        if (isEmpty()) add("Пока недостаточно данных для автоматических наблюдений. Добавляйте измерения регулярно.")
+    }
+    Card(Modifier.fillMaxWidth().padding(top = 10.dp), colors = CardDefaults.cardColors(containerColor = PanelRaised), shape = RoundedCornerShape(18.dp)) { Column(Modifier.padding(15.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.Insights, null, tint = Mint); Text("  Локальный аналитик", color = Mint, fontWeight = FontWeight.Bold) }
+        Text("Наблюдения по правилам и динамике введённых данных. Это не медицинский ИИ, не диагноз и не рекомендация менять лечение.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp, bottom = 8.dp))
+        insights.forEach { Text("• $it", color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp)) }
+        Text("Отметок приёма препаратов за всё время: ${intakes.size}", color = Mint, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+    } }
+    Text("При резком ухудшении самочувствия или тревожных симптомах обращайтесь за медицинской помощью. Не меняйте препараты по выводам приложения.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 12.dp))
+    HealthConnectCard(items, dao)
+    }
+}
+
+@Composable private fun ArchiveScreen(items: List<HealthDocument>, onAdd: () -> Unit, onOpen: (String) -> Unit, onDelete: (Long) -> Unit) {
+    ScreenTitle("Медицинский архив", "Хранение ссылок на PDF и фотографии в памяти устройства")
+    Button(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Добавить PDF или фото") }
+    if (items.isEmpty()) Text("Архив пока пуст. Добавьте результаты анализов, заключения или снимки.", color = Muted, modifier = Modifier.padding(top = 18.dp))
+    LazyColumn { items(items, key = { it.id }) { doc -> Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) { Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Icon(if (doc.mimeType == "application/pdf") Icons.Default.PictureAsPdf else Icons.Default.Image, null, tint = Mint); Column(Modifier.weight(1f).padding(start = 10.dp)) { Text(doc.title, fontWeight = FontWeight.SemiBold); Text(dateTime(doc.addedAt), color = Muted, fontSize = 10.sp); Text(doc.mimeType, color = Muted, fontSize = 10.sp) }; IconButton(onClick = { onOpen(doc.uri) }) { Icon(Icons.Default.OpenInNew, "Открыть") }; IconButton(onClick = { onDelete(doc.id) }) { Icon(Icons.Default.Delete, "Удалить") } } } } }
+}
+
+data class BackupPayload(
+    val formatVersion: Int = 1,
+    val exportedAt: Long = System.currentTimeMillis(),
+    val measurements: List<Measurement> = emptyList(),
+    val medicines: List<Medicine> = emptyList(),
+    val reminders: List<Reminder> = emptyList(),
+    val intakes: List<MedicationIntake> = emptyList()
+)
+
+
+@Composable private fun AboutAppScreen(version: String) {
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp)
+    ) {
+        item {
+            ScreenTitle("О приложении", "Сведения о разработчике, назначении и правилах использования")
+            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text("МОЁ ЗДОРОВЬЕ", color = Mint, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text("Версия $version", color = Muted, fontSize = 12.sp)
+                    Text("Разработчик", color = Muted, fontSize = 12.sp)
+                    Text("Антон Ильинов", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                    Text("Связь с разработчиком", color = Muted, fontSize = 12.sp)
+                    TextButton(onClick = { uriHandler.openUri("mailto:antonili882@gmail.com?subject=Моё%20здоровье") }) {
+                        Icon(Icons.Default.Email, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("antonili882@gmail.com")
+                    }
+                }
+            }
+        }
+        item {
+            AboutInfoCard("Назначение приложения",
+                "«Моё здоровье» — персональный электронный журнал для самостоятельной записи и просмотра показателей здоровья, сведений о препаратах, напоминаний, документов и результатов анализов. Приложение предоставляет справочные инструменты и не оказывает медицинские услуги.")
+        }
+        item {
+            AboutInfoCard("Важное медицинское предупреждение",
+                "Приложение не является медицинским изделием, медицинской организацией или заменой консультации врача. Оно не предназначено для диагностики, лечения, профилактики заболеваний или принятия решений о назначении, отмене и изменении дозировок лекарств. Графики, средние значения, распознавание текста и ответы встроенного помощника могут содержать ошибки и не должны использоваться как единственное основание для медицинских решений. При ухудшении самочувствия обратитесь за медицинской помощью; при неотложном состоянии вызовите экстренную службу.")
+        }
+        item {
+            AboutInfoCard("Совместимость",
+                "Приложение не требует Google Play Services, Google-аккаунта, Firebase или Google Play Integrity. Дневник, лекарства, напоминания, архив и локальный помощник работают на устройстве. Health Connect — необязательная интеграция: если поставщик Health Connect отсутствует, импорт шагов и сна просто недоступен.")
+        }
+        item {
+            AboutInfoCard("Данные и конфиденциальность",
+                "Записи дневника, список препаратов, напоминания и журнал приёма сохраняются в локальной базе данных приложения на устройстве. Приложение не предоставляет разработчику доступ к этим записям через личный кабинет. По выбору пользователя файлы резервных копий и отчёты могут сохраняться или передаваться через другие приложения и сервисы — их обработка регулируется правилами соответствующих сервисов. Для распознавания анализов приложение может загружать языковые файлы OCR с GitHub; сами фотографии и результаты анализов для этой загрузки не отправляются. При подключении Health Connect чтение отдельных показателей возможно только после выдачи пользователем соответствующих разрешений.")
+        }
+        item {
+            AboutInfoCard("Ответственность и ограничения",
+                "Пользователь самостоятельно проверяет правильность введённых данных, распознанного текста, расчётов и экспортированных отчётов. Разработчик не гарантирует абсолютную точность, полноту, бесперебойную работу или пригодность приложения для конкретной медицинской задачи. В пределах, допускаемых применимым законодательством, разработчик не отвечает за решения, принятые исключительно на основании информации приложения, ошибки исходных данных, потерю данных вследствие действий пользователя, неисправности устройства или сторонних сервисов. Этот раздел не ограничивает права потребителя и не исключает ответственность, которую нельзя ограничить по закону.")
+        }
+        item {
+            AboutInfoCard("Резервные копии и удаление данных",
+                "Рекомендуется регулярно создавать резервную копию и хранить её в безопасном месте. Удаление приложения или очистка его данных может привести к удалению локальных записей. Экспортированные копии, документы и файлы, сохранённые в других приложениях или облачных хранилищах, необходимо удалять отдельно.")
+        }
+        item {
+            AboutInfoCard("Разрешения",
+                "Уведомления используются для напоминаний. Доступ к Health Connect запрашивается отдельно и только для выбранных показателей. Доступ к выбранным пользователем PDF-файлам и изображениям нужен для медицинского архива и распознавания анализов.")
+        }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Добровольная поддержка автора", color = Mint, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Text(
+                        "Если приложение оказалось полезным и вы сами хотите поддержать его дальнейшую разработку, вы можете по собственному желанию перевести любую сумму автору. Это исключительно добровольный безвозмездный перевод от пользователя автору, а не оплата приложения, товаров, работ, услуг, подписки или доступа к функциям.",
+                        color = Color.White, fontSize = 12.sp, lineHeight = 17.sp
+                    )
+                    Text(
+                        "Перевод не обязателен и не влияет на доступность, набор функций, работу или обновления приложения. Никаких встречных услуг, преимуществ или особого статуса за перевод не предоставляется. Отказ от перевода никак не ограничивает использование приложения.",
+                        color = Muted, fontSize = 12.sp, lineHeight = 17.sp
+                    )
+                    Text("Кошелёк YooMoney", color = Muted, fontSize = 11.sp)
+                    Text("4100119455641770", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+                    var copied by remember { mutableStateOf(false) }
+                    OutlinedButton(
+                        onClick = {
+                            clipboard.setText(androidx.compose.ui.text.AnnotatedString("4100119455641770"))
+                            copied = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (copied) "Номер кошелька скопирован" else "Скопировать номер кошелька")
+                    }
+                    Text(
+                        "Перевод совершается пользователем самостоятельно в выбранном им платёжном сервисе. Приложение не принимает и не обрабатывает платежи.",
+                        color = Muted, fontSize = 10.sp, lineHeight = 14.sp
+                    )
+                }
+            }
+        }
+        item {
+            Text("Используя приложение, вы подтверждаете, что ознакомились с его назначением и ограничениями. Политика конфиденциальности и условия использования доступны также в публичном репозитории проекта.",
+                color = Muted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 4.dp))
+            OutlinedButton(onClick = { uriHandler.openUri("https://github.com/ant16300/myhealth360/blob/main/PRIVACY.md") }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.Policy, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Политика конфиденциальности")
+            }
+            OutlinedButton(onClick = { uriHandler.openUri("https://github.com/ant16300/myhealth360/blob/main/TERMS.md") }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.Description, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Условия использования")
+            }
+            Text("© Антон Ильинов", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+        }
+    }
+}
+
+@Composable private fun AboutInfoCard(title: String, body: String) {
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(title, color = Mint, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Text(body, color = Color.White, fontSize = 12.sp, lineHeight = 17.sp)
+        }
+    }
+}

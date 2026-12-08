@@ -1,0 +1,118 @@
+package ru.health360.app.data
+
+import android.content.Context
+import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import kotlinx.coroutines.flow.Flow
+
+@Entity(tableName = "measurements", indices = [Index("type"), Index("measuredAt")])
+data class Measurement(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val type: String,
+    val value1: Double,
+    val value2: Double? = null,
+    val unit: String,
+    val note: String = "",
+    val measuredAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "medicines")
+data class Medicine(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val dose: String = "",
+    val instructions: String = "",
+    val active: Boolean = true,
+    @ColumnInfo(defaultValue = "''") val schedule: String = ""
+)
+
+@Entity(tableName = "reminders")
+data class Reminder(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val details: String = "",
+    val hour: Int,
+    val minute: Int,
+    val weekdaysMask: Int = 127,
+    val enabled: Boolean = true
+)
+
+
+@Entity(tableName = "medication_intakes", indices = [Index("medicineId"), Index("takenAt")])
+data class MedicationIntake(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val medicineId: Long,
+    val medicineName: String,
+    val dose: String = "",
+    val takenAt: Long = System.currentTimeMillis(),
+    val note: String = ""
+)
+
+@Entity(tableName = "health_documents", indices = [Index("addedAt")])
+data class HealthDocument(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val uri: String,
+    val mimeType: String = "application/octet-stream",
+    val addedAt: Long = System.currentTimeMillis(),
+    val note: String = ""
+)
+
+@Dao interface HealthDao {
+    @Query("SELECT * FROM measurements ORDER BY measuredAt DESC") fun measurements(): Flow<List<Measurement>>
+    @Insert suspend fun addMeasurement(item: Measurement): Long
+    @Delete suspend fun deleteMeasurement(item: Measurement)
+    @Query("SELECT * FROM medicines ORDER BY name") fun medicines(): Flow<List<Medicine>>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveMedicine(item: Medicine): Long
+    @Query("SELECT * FROM reminders ORDER BY hour, minute") fun reminders(): Flow<List<Reminder>>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveReminder(item: Reminder): Long
+    @Query("DELETE FROM reminders WHERE id = :id") suspend fun deleteReminder(id: Long)
+    @Query("DELETE FROM medicines WHERE id = :id") suspend fun deleteMedicine(id: Long)
+    @Query("SELECT * FROM medication_intakes ORDER BY takenAt DESC") fun intakes(): Flow<List<MedicationIntake>>
+    @Insert suspend fun addIntake(item: MedicationIntake): Long
+    @Query("SELECT * FROM health_documents ORDER BY addedAt DESC") fun documents(): Flow<List<HealthDocument>>
+    @Insert suspend fun addDocument(item: HealthDocument): Long
+    @Query("DELETE FROM health_documents WHERE id = :id") suspend fun deleteDocument(id: Long)
+    @Query("DELETE FROM measurements") suspend fun clearMeasurements()
+    @Query("DELETE FROM medicines") suspend fun clearMedicines()
+    @Query("DELETE FROM reminders") suspend fun clearReminders()
+    @Query("DELETE FROM medication_intakes") suspend fun clearIntakes()
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertMeasurements(items: List<Measurement>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertMedicines(items: List<Medicine>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertReminders(items: List<Reminder>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertIntakes(items: List<MedicationIntake>)
+    @Query("SELECT * FROM medication_intakes ORDER BY takenAt DESC") suspend fun exportIntakes(): List<MedicationIntake>
+    @Query("SELECT * FROM health_documents ORDER BY addedAt DESC") suspend fun exportDocuments(): List<HealthDocument>
+    @Transaction suspend fun replaceBackup(measurements: List<Measurement>, medicines: List<Medicine>, reminders: List<Reminder>, intakes: List<MedicationIntake>) {
+        clearMeasurements(); clearMedicines(); clearReminders(); clearIntakes()
+        if (measurements.isNotEmpty()) insertMeasurements(measurements)
+        if (medicines.isNotEmpty()) insertMedicines(medicines)
+        if (reminders.isNotEmpty()) insertReminders(reminders)
+        if (intakes.isNotEmpty()) insertIntakes(intakes)
+    }
+    @Query("SELECT * FROM measurements ORDER BY measuredAt DESC") suspend fun exportMeasurements(): List<Measurement>
+    @Query("SELECT * FROM medicines ORDER BY name") suspend fun exportMedicines(): List<Medicine>
+    @Query("SELECT * FROM reminders ORDER BY hour, minute") suspend fun exportReminders(): List<Reminder>
+}
+
+@Database(entities = [Measurement::class, Medicine::class, Reminder::class, MedicationIntake::class, HealthDocument::class], version = 2, exportSchema = true)
+abstract class HealthDatabase : RoomDatabase() {
+    abstract fun dao(): HealthDao
+    companion object {
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE medicines ADD COLUMN schedule TEXT NOT NULL DEFAULT ''")
+                db.execSQL("CREATE TABLE IF NOT EXISTS medication_intakes (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, medicineId INTEGER NOT NULL, medicineName TEXT NOT NULL, dose TEXT NOT NULL, takenAt INTEGER NOT NULL, note TEXT NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_medication_intakes_medicineId ON medication_intakes(medicineId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_medication_intakes_takenAt ON medication_intakes(takenAt)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS health_documents (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, title TEXT NOT NULL, uri TEXT NOT NULL, mimeType TEXT NOT NULL, addedAt INTEGER NOT NULL, note TEXT NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_health_documents_addedAt ON health_documents(addedAt)")
+            }
+        }
+        @Volatile private var INSTANCE: HealthDatabase? = null
+        fun get(context: Context): HealthDatabase = INSTANCE ?: synchronized(this) {
+            INSTANCE ?: Room.databaseBuilder(context.applicationContext, HealthDatabase::class.java, "health360.db").addMigrations(MIGRATION_1_2).build().also { INSTANCE = it }
+        }
+    }
+}
