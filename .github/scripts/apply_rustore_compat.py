@@ -147,12 +147,6 @@ if "REQUEST_INSTALL_PACKAGES" in manifest:
 if "versionCode = 11" not in gradle or 'versionName = "1.7.0"' not in gradle:
     raise SystemExit("Version metadata was not updated")
 print("RuStore compatibility: no GMS runtime SDK, optional Health Connect, RuStore-managed updates, no sideload permission, voluntary support section added")
-, gradle)
-if not code_match or not name_match:
-    raise SystemExit("Could not safely locate Android version metadata")
-gradle = re.sub(r"(?m)^(\\s*versionCode\\s*=\\s*)\\d+\\s*$", r"\\g<1>11", gradle, count=1)
-gradle = re.sub(r'(?m)^(\\s*versionName\\s*=\\s*)"[^"]+"\\s*gradle_path.write_text(gradle, encoding="utf-8")
-
 manifest_path = app / "src/main/AndroidManifest.xml"
 manifest = manifest_path.read_text(encoding="utf-8")
 manifest = re.sub(r"\s*<uses-permission android:name=\"android.permission.REQUEST_INSTALL_PACKAGES\"\s*/>", "", manifest)
