@@ -76,6 +76,22 @@ about_screen = r"""
 
 @Composable private fun AboutAppScreen(version: String) {
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var updateRelease by remember { mutableStateOf<AppRelease?>(null) }
+    var updateStatus by remember { mutableStateOf("Проверяем наличие обновлений…") }
+    var checkingUpdate by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        checkingUpdate = true
+        try {
+            updateRelease = AppUpdateManager.check(context)
+            updateStatus = if (updateRelease == null) "Установлена последняя доступная версия" else "Доступна версия ${updateRelease!!.versionName}"
+        } catch (e: Exception) {
+            updateStatus = "Проверка не удалась. Проверьте подключение к интернету."
+        } finally {
+            checkingUpdate = false
+        }
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -95,6 +111,42 @@ about_screen = r"""
                         Spacer(Modifier.width(8.dp))
                         Text("antonili882@gmail.com")
                     }
+                }
+            }
+        }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Обновления", color = Mint, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Text(updateStatus, color = Color.White, fontSize = 12.sp)
+                    if (updateRelease != null) {
+                        Text("Новая версия: ${updateRelease!!.versionName}", color = Mint, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                        Text("Обновление устанавливается поверх текущей версии. При сохранении подписи приложения Android оставляет дневник, лекарства и настройки на месте.", color = Muted, fontSize = 11.sp)
+                        Button(onClick = {
+                            val release = updateRelease ?: return@Button
+                            scope.launch {
+                                updateStatus = "Загружаем и проверяем APK…"
+                                runCatching { AppUpdateManager.downloadAndInstall(context, release) }
+                                    .onFailure { updateStatus = it.message ?: "Не удалось установить обновление" }
+                            }
+                        }, modifier = Modifier.fillMaxWidth()) { Text("Скачать и установить") }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                checkingUpdate = true
+                                updateStatus = "Проверяем…"
+                                try {
+                                    updateRelease = AppUpdateManager.check(context)
+                                    updateStatus = if (updateRelease == null) "Установлена последняя доступная версия" else "Доступна версия ${updateRelease!!.versionName}"
+                                } catch (e: Exception) {
+                                    updateStatus = "Не удалось проверить обновления: ${e.message ?: "ошибка сети"}"
+                                } finally { checkingUpdate = false }
+                            }
+                        },
+                        enabled = !checkingUpdate,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(if (checkingUpdate) "Проверка…" else "Проверить обновления") }
                 }
             }
         }
