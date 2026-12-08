@@ -18,11 +18,36 @@ new = '''        if (out.isEmpty()) {
             if (matchedTypes.isNotEmpty()) {
                 out += "ПОКАЗАТЕЛИ ИЗ ДНЕВНИКА"
                 matchedTypes.forEach { type ->
-                    val rows = all.filter { it.type.equals(type, true) }.sortedByDescending { it.measuredAt }
-                    out += "$type: ${rows.size} записей. Последние значения:"
-                    rows.take(5).forEach { row ->
-                        val second = row.value2?.let { " / ${it}" }.orEmpty()
-                        out += "${date(row.measuredAt)} — ${row.value1}$second ${row.unit}. ${row.note}".trim()
+                    val allRows = all.filter { it.type.equals(type, true) }.sortedBy { it.measuredAt }
+                    val periodDays = when {
+                        q.contains("сегодня") -> 1
+                        q.contains("недел") || q.contains("7 дней") -> 7
+                        q.contains("квартал") || q.contains("90 дней") -> 90
+                        q.contains("год") || q.contains("365 дней") -> 365
+                        else -> 30
+                    }
+                    val rows = allRows.filter { it.measuredAt >= now - periodDays * 86400000L }
+                    out += "$type: ${rows.size} записей за выбранный период (всего: ${allRows.size})."
+                    if (rows.isEmpty()) {
+                        out += "За последние ${periodDays} дн. записей нет."
+                    } else {
+                        val first = rows.first()
+                        val last = rows.last()
+                        if (type.equals("Давление", true) && rows.all { it.value2 != null }) {
+                            out += "Среднее за период: ${rows.map { it.value1 }.average().toInt()}/${rows.mapNotNull { it.value2 }.average().toInt()} мм рт. ст."
+                            out += "Диапазон верхнего давления: ${rows.minOf { it.value1 }.toInt()}–${rows.maxOf { it.value1 }.toInt()} мм рт. ст."
+                        } else {
+                            out += "Среднее: ${"%.2f".format(Locale.US, rows.map { it.value1 }.average())} ${last.unit}; минимум: ${rows.minOf { it.value1 }}; максимум: ${rows.maxOf { it.value1 }}."
+                        }
+                        if (rows.size >= 2) {
+                            val delta = last.value1 - first.value1
+                            out += "Изменение от первой до последней записи: ${"%+.2f".format(Locale.US, delta)} ${last.unit}."
+                        }
+                        out += "Последние записи:"
+                        rows.takeLast(5).asReversed().forEach { row ->
+                            val second = row.value2?.let { " / $it" }.orEmpty()
+                            out += "${date(row.measuredAt)} — ${row.value1}$second ${row.unit}. ${row.note}".trim()
+                        }
                     }
                 }
                 out += "Я нашёл совпадающие записи в дневнике. Если ты имел в виду другой показатель, уточни его название."
