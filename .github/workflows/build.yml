@@ -47,6 +47,8 @@ jobs:
         run: python3 .github/scripts/apply_release_1_6.py
       - name: Add developer information, legal notices, and compact navigation
         run: python3 .github/scripts/apply_about_navigation.py
+      - name: Add safe automatic update checks and installer
+        run: python3 .github/scripts/apply_update_system.py
       - name: Upload restored source for inspection
         uses: actions/upload-artifact@v4
         with:
