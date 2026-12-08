@@ -144,7 +144,7 @@ about_screen = r"""
     }
 }
 """
-if "AboutAppScreen" not in main:
+if "private fun AboutAppScreen" not in main:
     main += about_screen
 main_path.write_text(main, encoding="utf-8")
 
