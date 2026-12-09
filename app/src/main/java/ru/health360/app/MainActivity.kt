@@ -91,6 +91,7 @@ class MainActivity : ComponentActivity() {
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(Unit) { if (android.os.Build.VERSION.SDK_INT >= 33) notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
     var backupPassword by remember { mutableStateOf("") }
+    var includeArchive by remember { mutableStateOf(true) }
     var passwordMode by remember { mutableStateOf<String?>(null) }
     var encryptedImport by remember { mutableStateOf<ByteArray?>(null) }
     var backupBusy by remember { mutableStateOf(false) }
@@ -101,13 +102,14 @@ class MainActivity : ComponentActivity() {
             backupBusy = true
             runCatching {
                 val payload = dao.snapshotBackup()
+                val archive = if (includeArchive) ArchiveBackup.capture(context, dao.exportDocuments()) else null
                 withContext(Dispatchers.IO) {
-                    val bytes = BackupCodec.encrypt(Gson().toJson(payload), password)
+                    val bytes = BackupCodec.encrypt(Gson().toJson(payload.copy(formatVersion = if (archive != null) 2 else 1, archive = archive)), password)
                     context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
                         ?: error("Не удалось открыть файл для записи")
                 }
                 Toast.makeText(context, "Защищённая копия сохранена", Toast.LENGTH_LONG).show()
-            }.onFailure { Toast.makeText(context, "Не удалось создать копию", Toast.LENGTH_LONG).show() }
+            }.onFailure { Toast.makeText(context, "Копия не создана: ${it.message ?: "ошибка записи"}", Toast.LENGTH_LONG).show() }
             backupBusy = false
         }
     }
@@ -271,7 +273,7 @@ class MainActivity : ComponentActivity() {
                 2 -> MedicinesScreen(medicines, intakes, onSave = { scope.launch { dao.saveMedicine(it) } }, onDelete = { scope.launch { dao.deleteMedicine(it) } }, onToggle = { scope.launch { dao.saveMedicine(it.copy(active = !it.active)) } }, onTake = { med -> scope.launch { dao.addIntake(MedicationIntake(medicineId = med.id, medicineName = med.name, dose = med.dose)) } })
                 3 -> RemindersScreen(reminders, onSave = { scope.launch { dao.saveReminder(it) } }, onDelete = { id -> scope.launch { dao.deleteReminder(id); ReminderScheduler.cancel(context, id) } }, onToggle = { scope.launch { dao.saveReminder(it.copy(enabled = !it.enabled)) } })
                 4 -> AnalyticsScreen(measurements, intakes, dao, onExport = { if (!backupBusy) passwordMode = "export" }, onImport = { if (!backupBusy) importBackup.launch(arrayOf("*/*")) }, onPdf = { exportPdf.launch("health360-report.pdf") }, onCsv = { exportCsv.launch("health360-measurements.csv") })
-                5 -> ArchiveScreen(documents, onAdd = { addDocument.launch(arrayOf("application/pdf", "image/*")) }, onOpen = { uri -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(uri), "*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }.onFailure { Toast.makeText(context, "Не найдено приложение для открытия файла", Toast.LENGTH_LONG).show() } }, onDelete = { id -> scope.launch { dao.deleteDocument(id) } })
+                5 -> ArchiveScreen(documents, onAdd = { addDocument.launch(arrayOf("application/pdf", "image/*")) }, onOpen = { uri -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(uri), "*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }.onFailure { Toast.makeText(context, "Не найдено приложение для открытия файла", Toast.LENGTH_LONG).show() } }, onDelete = { id -> scope.launch { val old = dao.exportDocuments().firstOrNull { it.id == id }; dao.deleteDocument(id); old?.let { ArchiveBackup.deleteOwned(context, it.uri) } } })
                 6 -> LabPhotoScreen(dao)
                 7 -> LocalHealthAssistantScreen(measurements, medicines, reminders, intakes)
                 else -> AboutAppScreen(version = packageInfo.versionName ?: "—")
@@ -282,18 +284,26 @@ class MainActivity : ComponentActivity() {
         var password by remember(mode) { mutableStateOf("") }
         var confirmation by remember(mode) { mutableStateOf("") }
         val exporting = mode == "export"
+        var withArchive by remember(mode) { mutableStateOf(true) }
         AlertDialog(
             onDismissRequest = { passwordMode = null; encryptedImport = null },
             title = { Text(if (exporting) "Защитить резервную копию" else "Открыть резервную копию") },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(if (exporting) "Придумайте пароль от 8 символов. Без него восстановление невозможно. Фото и PDF архива пока не входят в копию." else "Введите пароль, заданный при создании копии.")
+                Text(if (exporting) "Придумайте пароль от 8 символов. Без него восстановление невозможно." else "Введите пароль, заданный при создании копии.")
                 OutlinedTextField(password, { password = it }, label = { Text("Пароль") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-                if (exporting) OutlinedTextField(confirmation, { confirmation = it }, label = { Text("Повторите пароль") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                if (exporting) {
+                    OutlinedTextField(confirmation, { confirmation = it }, label = { Text("Повторите пароль") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(withArchive, { withArchive = it }); Text("Включить фото, PDF и текст анализов")
+                    }
+                    if (withArchive) Text("До 8 МиБ вложений в одной копии. Если исходный документ недоступен, полная копия не будет создана.", color = Muted, fontSize = 12.sp)
+                }
             } },
             confirmButton = { TextButton(enabled = if (exporting) password.length >= 8 && password == confirmation else password.isNotEmpty(), onClick = {
                 passwordMode = null
                 if (exporting) {
                     backupPassword = password
+                    includeArchive = withArchive
                     exportBackup.launch("moe-zdorovie-backup.mzbackup")
                 } else {
                     val bytes = encryptedImport
@@ -314,17 +324,19 @@ class MainActivity : ComponentActivity() {
         AlertDialog(
             onDismissRequest = { pendingImportBackup = null },
             title = { Text("Восстановить резервную копию?") },
-            text = { Text("Текущие измерения (${measurements.size}), препараты (${medicines.size}), напоминания (${reminders.size}) и журнал приёма будут заменены данными из файла: ${payload.measurements.size} измерений, ${payload.medicines.size} препаратов, ${payload.reminders.size} напоминаний. Документы архива в копию не входят.") },
+            text = { Text("Текущие измерения (${measurements.size}), препараты (${medicines.size}), напоминания (${reminders.size}) и журнал приёма будут заменены данными из файла: ${payload.measurements.size} измерений, ${payload.medicines.size} препаратов, ${payload.reminders.size} напоминаний. " + if (payload.archive == null) "Архив не изменится." else "Архив будет заменён: ${payload.archive.size} документов. Перед восстановлением рекомендуется сохранить текущую копию.") },
             confirmButton = { TextButton(onClick = {
                 pendingImportBackup = null
                 scope.launch {
+                    backupBusy = true
                     runCatching {
                         val previousIds = dao.exportReminders().map { it.id }
-                        dao.replaceBackup(payload.measurements, payload.medicines, payload.reminders, payload.intakes)
+                        ArchiveBackup.restore(context, dao, payload)
                         previousIds.forEach { ReminderScheduler.cancel(context, it) }
                         ReminderScheduler.scheduleAll(context, dao.exportReminders())
-                        Toast.makeText(context, "Данные восстановлены. Существующий архив не изменён.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, if (payload.archive == null) "Данные восстановлены. Архив не изменён." else "Данные и документы восстановлены.", Toast.LENGTH_LONG).show()
                     }.onFailure { Toast.makeText(context, "Ошибка восстановления: ${it.message}", Toast.LENGTH_LONG).show() }
+                    backupBusy = false
                 }
             }) { Text("Заменить данные") } },
             dismissButton = { TextButton(onClick = { pendingImportBackup = null }) { Text("Отмена") } }
@@ -637,7 +649,8 @@ data class BackupPayload(
     val measurements: List<Measurement> = emptyList(),
     val medicines: List<Medicine> = emptyList(),
     val reminders: List<Reminder> = emptyList(),
-    val intakes: List<MedicationIntake> = emptyList()
+    val intakes: List<MedicationIntake> = emptyList(),
+    val archive: List<BackupDocument>? = null
 )
 
 
@@ -688,7 +701,7 @@ data class BackupPayload(
         }
         item {
             AboutInfoCard("Резервные копии и удаление данных",
-                "Рекомендуется регулярно создавать защищённую паролем резервную копию. Сохраните пароль отдельно: восстановить его невозможно. Вложения архива пока нужно копировать отдельно. Удаление приложения или очистка его данных может привести к удалению локальных записей. Экспортированные копии, документы и файлы, сохранённые в других приложениях или облачных хранилищах, необходимо удалять отдельно.")
+                "Рекомендуется регулярно создавать защищённую паролем резервную копию. Сохраните пароль отдельно: восстановить его невозможно. При создании полной копии можно включить фото, PDF и распознанный текст архива (до 8 МиБ вложений). Удаление приложения или очистка его данных может привести к удалению локальных записей. Экспортированные копии, документы и файлы, сохранённые в других приложениях или облачных хранилищах, необходимо удалять отдельно.")
         }
         item {
             AboutInfoCard("Разрешения",

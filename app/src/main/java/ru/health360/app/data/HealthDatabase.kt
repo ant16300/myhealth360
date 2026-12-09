@@ -75,6 +75,12 @@ data class HealthDocument(
     @Query("SELECT * FROM health_documents ORDER BY addedAt DESC") fun documents(): Flow<List<HealthDocument>>
     @Insert suspend fun addDocument(item: HealthDocument): Long
     @Query("DELETE FROM health_documents WHERE id = :id") suspend fun deleteDocument(id: Long)
+    @Query("DELETE FROM health_documents") suspend fun clearDocuments()
+    @Insert suspend fun insertDocuments(items: List<HealthDocument>)
+    @Transaction suspend fun replaceFullBackup(payload: ru.health360.app.BackupPayload, documents: List<HealthDocument>?) {
+        replaceBackup(payload.measurements, payload.medicines, payload.reminders, payload.intakes)
+        if (documents != null) { clearDocuments(); insertDocuments(documents) }
+    }
     @Query("DELETE FROM measurements") suspend fun clearMeasurements()
     @Query("DELETE FROM medicines") suspend fun clearMedicines()
     @Query("DELETE FROM reminders") suspend fun clearReminders()

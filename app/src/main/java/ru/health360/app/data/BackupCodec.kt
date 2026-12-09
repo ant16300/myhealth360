@@ -68,7 +68,10 @@ object BackupCodec {
 
     fun parse(json: String): BackupPayload {
         val root = JsonParser.parseString(json).asJsonObject
-        require(root.get("formatVersion")?.asInt == 1)
+        val version = root.get("formatVersion")?.asInt
+        require(version == 1 || version == 2)
+        if (version == 2) require(root.get("archive")?.isJsonArray == true)
+        else require(!root.has("archive") || root.get("archive").isJsonNull)
         val fields = mapOf(
             "measurements" to listOf("id", "type", "value1", "unit", "note", "measuredAt"),
             "medicines" to listOf("id", "name", "dose", "instructions", "active", "schedule"),
@@ -91,6 +94,7 @@ object BackupCodec {
         require(payload.medicines.all { it.name.isNotBlank() })
         require(payload.reminders.all { it.title.isNotBlank() && it.hour in 0..23 && it.minute in 0..59 && it.weekdaysMask in 0..127 && it.monthDay in 0..31 })
         require(payload.intakes.all { it.takenAt > 0 })
+        if (version == 2) ArchiveBackup.validate(requireNotNull(payload.archive))
         return payload
     }
 }
