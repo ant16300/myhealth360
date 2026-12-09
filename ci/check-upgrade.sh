@@ -7,10 +7,15 @@ apksigner="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V 
 aapt="$(dirname "$apksigner")/aapt"
 root="$(mktemp -d)"
 trap 'rm -rf "$root"' EXIT
-sha=9e1197d757ec7d5eb4275ccb97454fe5128d572d8563ee0bed719da76cef0a3a
+version="${2:-1.7.5}"
+case "$version" in
+  1.7.5) code=16; sha=9e1197d757ec7d5eb4275ccb97454fe5128d572d8563ee0bed719da76cef0a3a ;;
+  1.7.6) code=17; sha=663b555d4ad42a2f9d06eca31bb9b35ab8f6cb40d1595dc330e92bcf57947375 ;;
+  *) echo "Unsupported baseline: $version" >&2; exit 1 ;;
+esac
 printf '%s  %s\n' "$sha" "$baseline" | sha256sum -c
 "$aapt" dump badging "$baseline" > "$root/old.txt"
-grep -F "package: name='$package' versionCode='16' versionName='1.7.5'" "$root/old.txt"
+grep -F "package: name='$package' versionCode='$code' versionName='$version'" "$root/old.txt"
 ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
 debug=app/build/outputs/apk/debug/app-debug.apk
 tests=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
@@ -46,7 +51,7 @@ adb install -t --no-incremental "$root/instrumentation-test.apk"
 phase() {
   local mode="$1"
   adb shell am instrument -w -e class ru.health360.app.UpgradeTest -e phase "$mode" \
-      -e fixtureSha "$fixture_sha" "$package.test/androidx.test.runner.AndroidJUnitRunner" |
+      -e fixtureSha "$fixture_sha" -e baselineVersion "$version" "$package.test/androidx.test.runner.AndroidJUnitRunner" |
     tee "$root/$mode.log"
   grep -F 'OK (1 test)' "$root/$mode.log"
 }
