@@ -16,7 +16,9 @@ esac
 printf '%s  %s\n' "$sha" "$baseline" | sha256sum -c
 "$aapt" dump badging "$baseline" > "$root/old.txt"
 grep -F "package: name='$package' versionCode='$code' versionName='$version'" "$root/old.txt"
-./gradlew --no-daemon --stacktrace :app:assembleDebug :app:assembleDebugAndroidTest
+if [[ "${PREBUILT_UPGRADE_APKS:-0}" != 1 ]]; then
+  ./gradlew --no-daemon --stacktrace :app:assembleDebug :app:assembleDebugAndroidTest
+fi
 debug=app/build/outputs/apk/debug/app-debug.apk
 tests=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 "$aapt" dump badging "$debug" > "$root/new.txt"
