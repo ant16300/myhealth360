@@ -46,6 +46,7 @@ internal object NativeModel {
         val job = this[kotlinx.coroutines.Job]
         if (job != null && !job.isActive) throw kotlinx.coroutines.CancellationException()
     }
+    internal suspend fun smokeTest(context: Context, question: String): DiaryTopic? = route(context, question)
     suspend fun remove(context: Context) = withContext(Dispatchers.IO) { file(context).delete() }
     private external fun generate(path: ByteArray, prompt: ByteArray): ByteArray?
     suspend fun route(context: Context, question: String): DiaryTopic? = withContext(Dispatchers.IO) {

@@ -1,0 +1,26 @@
+package ru.health360.app.ai
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class NativeModelDeviceTest {
+    @Test fun realModelRoutesSyntheticRussianDiaryQueries() = runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        assertTrue("Native runtime did not load", NativeModel.available)
+        assertTrue("Model missing", NativeModel.installed(ctx))
+        assertTrue("Not enough emulator RAM", NativeModel.supported(ctx))
+        val cases = listOf(
+            "Покажи мои записи артериального давления" to DiaryTopic.PRESSURE,
+            "Сколько я весил в последнее время?" to DiaryTopic.WEIGHT,
+            "Как часто я записывал частоту сердцебиения?" to DiaryTopic.PULSE
+        )
+        val results = cases.map { (question, expected) -> NativeModel.smokeTest(ctx, question) == expected }
+        assertTrue("Insufficient Russian routing accuracy in basic smoke test: $results", results.count { it } >= 2)
+        assertNull("Non-diary request must not be routed", NativeModel.smokeTest(ctx, "Как приготовить картофель?"))
+    }
+}
