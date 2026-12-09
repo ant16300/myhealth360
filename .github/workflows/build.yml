@@ -3,7 +3,7 @@ run-name: Моё здоровье — сборка Android
 on:
   workflow_dispatch:
   push:
-    branches: [main, prep/health-native-project, prep/health-2.0, prep/health-2.0]
+    branches: [main, prep/health-native-project, prep/health-2.0, prep/health-2.0-calendar]
 permissions:
   contents: read
 concurrency:

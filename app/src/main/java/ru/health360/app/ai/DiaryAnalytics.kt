@@ -7,23 +7,31 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 internal enum class DiaryTopic { PRESSURE, PULSE, WEIGHT, SLEEP, WAIST, MEDICINES, ALL, UNKNOWN }
-internal data class DiaryQuery(val topic: DiaryTopic, val days: Int)
-internal class DiaryAnalytics(private val now: Long = System.currentTimeMillis()) {
+internal data class DiaryQuery(val topic: DiaryTopic, val days: Int, val calendarOffset: Int? = null)
+internal data class DiaryWindow(val current: LongRange, val prior: LongRange, val label: String, val priorLabel: String)
+internal class DiaryAnalytics(private val now: Long = System.currentTimeMillis(), private val zone: ZoneId = ZoneId.systemDefault()) {
     private val day = 86_400_000L
     private fun normalize(s: String) = s.lowercase(Locale.ROOT).replace('ё', 'е')
     fun parse(question: String, previous: DiaryQuery? = null): DiaryQuery {
         val q = normalize(question)
-        val days = Regex("""(\d{1,4})\s*(?:дней|дня|день|суток)""").find(q)?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(1,3650)
+        val explicitDays = Regex("""(\d{1,4})\s*(?:дней|дня|день|суток)""").find(q)?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(1,3650)
             ?: when {
-                "сегодня" in q || "сутки" in q -> 1
+                "сутки" in q -> 1
                 "две недели" in q || "2 недели" in q -> 14
                 "три недели" in q || "3 недели" in q -> 21
                 "недел" in q -> 7
                 "квартал" in q -> 90
                 "месяц" in q -> 30
                 "год" in q -> 365
-                else -> previous?.days ?: 30
+                else -> null
             }
+        val offset = when {
+            "вчера" in q && "позавчера" !in q -> 1
+            "сегодня" in q -> 0
+            explicitDays != null -> null
+            else -> previous?.calendarOffset
+        }
+        val days = if (offset != null) 1 else explicitDays ?: previous?.days ?: 30
         val topic = when {
             listOf("отчет","сводк","все показател","общий обзор").any(q::contains) -> DiaryTopic.ALL
             listOf("давлен","систол","диастол").any(q::contains) || Regex("""(?<![а-яa-z])ад(?![а-яa-z])""").containsMatchIn(q) -> DiaryTopic.PRESSURE
@@ -32,10 +40,10 @@ internal class DiaryAnalytics(private val now: Long = System.currentTimeMillis()
             listOf("тали","обхват живота","окружност живота","объем живота").any(q::contains) -> DiaryTopic.WAIST
             listOf("сон","сна","спал","сплю","спала","высыпал").any(q::contains) -> DiaryTopic.SLEEP
             listOf("лекарств","препарат","таблет","прием").any(q::contains) -> DiaryTopic.MEDICINES
-            q.matches(Regex("""^(а\s+)?(за|покажи за|сравни за|и за)\s+.*""")) || q.matches(Regex("""^(а\s+)?(сегодня|за сегодня|за неделю|за месяц|раньше)\??$""")) -> previous?.topic ?: DiaryTopic.UNKNOWN
+            q.matches(Regex("""^(а\s+)?(за|покажи за|сравни за|и за)\s+.*""")) || q.matches(Regex("""^(а\s+)?(сегодня|вчера|за сегодня|за вчера|за неделю|за месяц)\??$""")) -> previous?.topic ?: DiaryTopic.UNKNOWN
             else -> DiaryTopic.UNKNOWN
         }
-        return DiaryQuery(topic, days)
+        return DiaryQuery(topic, days, offset)
     }
     fun guard(question: String): String? {
         val q = normalize(question)
@@ -46,9 +54,27 @@ internal class DiaryAnalytics(private val now: Long = System.currentTimeMillis()
         return null
     }
     private fun fmt(n: Double) = String.format(Locale.forLanguageTag("ru-RU"), "%.1f", n)
-    private fun date(t: Long) = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(t))
+    private fun date(t: Long) = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(zone).format(Instant.ofEpochMilli(t))
     private fun valid(row: Measurement) = row.value1.isFinite() && (row.value2?.isFinite() != false)
-    fun summary(topic: DiaryTopic, days: Int, all: List<Measurement>): String {
+    fun window(query: DiaryQuery): DiaryWindow {
+        val offset = query.calendarOffset
+        if (offset == 0 || offset == 1) {
+            val date = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().minusDays(offset.toLong())
+            fun start(d: java.time.LocalDate) = d.atStartOfDay(zone).toInstant().toEpochMilli()
+            val lower = start(date)
+            val upper = minOf(now, start(date.plusDays(1)) - 1)
+            val previous = start(date.minusDays(1))..(lower - 1)
+            return DiaryWindow(lower..upper, previous, if (offset == 0) "Сегодня" else "Вчера",
+                if (offset == 0) "Вчера" else "Позавчера")
+        }
+        val days = query.days.coerceIn(1,3650)
+        val span = days * day
+        return DiaryWindow((now-span+1)..now,(now-2*span+1)..(now-span),"$days дн.","Предыдущие $days дн.")
+    }
+    fun summary(topic: DiaryTopic, days: Int, all: List<Measurement>): String = summary(DiaryQuery(topic,days),all)
+    fun summary(query: DiaryQuery, all: List<Measurement>): String {
+        val topic = query.topic
+        val window = window(query)
         val label = when(topic) {
             DiaryTopic.PRESSURE -> "Давление"
             DiaryTopic.PULSE -> "Пульс"
@@ -57,24 +83,23 @@ internal class DiaryAnalytics(private val now: Long = System.currentTimeMillis()
             DiaryTopic.WAIST -> "Талия"
             else -> return "Выберите показатель дневника."
         }
-        val span = days.coerceIn(1,3650) * day
         val validRows = all.filter { it.type.equals(label,true) && valid(it) && (topic != DiaryTopic.PRESSURE || it.value2 != null) && it.measuredAt <= now }
-        val recent = validRows.filter { it.measuredAt > now-span }.sortedBy { it.measuredAt }
-        val prior = validRows.filter { it.measuredAt > now-2*span && it.measuredAt <= now-span }
-        if(recent.isEmpty()) return "$label · $days дн.\nНет записей за этот период."
+        val recent = validRows.filter { it.measuredAt in window.current }.sortedBy { it.measuredAt }
+        val prior = validRows.filter { it.measuredAt in window.prior }
+        if(recent.isEmpty()) return "$label · ${window.label}\nНет записей за этот период."
         val units = recent.map { it.unit }.distinct()
         val latest = recent.last()
-        if(units.size != 1) return "$label · $days дн.\nЗаписи имеют разные единицы измерения. Сравнение не выполняется."
+        if(units.size != 1) return "$label · ${window.label}\nЗаписи имеют разные единицы измерения. Сравнение не выполняется."
         fun mean(rows: List<Measurement>) = fmt(rows.map { it.value1 }.average()) + if(topic==DiaryTopic.PRESSURE) "/" + fmt(rows.mapNotNull { it.value2 }.average()) else ""
         val compatible = prior.filter { it.unit == units.single() }
         return buildString {
-            append("$label · $days дн.\nЗаписей: ").append(recent.size)
+            append("$label · ${window.label}\nЗаписей: ").append(recent.size)
             append("\nСреднее: ").append(mean(recent)).append(" ").append(units.single())
             append("\nПоследнее: ").append(fmt(latest.value1))
             latest.value2?.let { append("/").append(fmt(it)) }
             append(" ").append(latest.unit).append(" · ").append(date(latest.measuredAt))
             if(compatible.isNotEmpty()) {
-                append("\nПредыдущие $days дн.: ").append(mean(compatible)).append(" ").append(units.single()).append(" (").append(compatible.size).append(" записей)")
+                append("\n${window.priorLabel}: ").append(mean(compatible)).append(" ").append(units.single()).append(" (").append(compatible.size).append(" записей)")
                 if(recent.size>=3 && compatible.size>=3) {
                     append("\nРазница средних: ").append(fmt(recent.map { it.value1 }.average()-compatible.map { it.value1 }.average()))
                     if(topic==DiaryTopic.PRESSURE) append("/").append(fmt(recent.mapNotNull { it.value2 }.average()-compatible.mapNotNull { it.value2 }.average()))

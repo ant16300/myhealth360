@@ -30,20 +30,22 @@ fun LocalHealthAssistantScreen(measurements: List<Measurement>, medicines: List<
     var input by rememberSaveable { mutableStateOf("") }
     var lastTopic by rememberSaveable { mutableStateOf(DiaryTopic.UNKNOWN.name) }
     var lastDays by rememberSaveable { mutableStateOf(30) }
+    var lastCalendarOffset by rememberSaveable { mutableIntStateOf(-1) }
     val state = rememberLazyListState()
     fun ask(raw: String) {
         val q = raw.trim().take(1000)
         if(q.isBlank()) return
         val engine = DiaryAnalytics()
-        val query = engine.parse(q, DiaryQuery(DiaryTopic.valueOf(lastTopic), lastDays))
+        val query = engine.parse(q, DiaryQuery(DiaryTopic.valueOf(lastTopic), lastDays, lastCalendarOffset.takeIf { it >= 0 }))
         val guarded = engine.guard(q)
+        val window = engine.window(query)
         val answer = guarded ?: when(query.topic) {
             DiaryTopic.UNKNOWN -> "Я не распознал запрос. Назовите показатель дневника и период, например: «давление за 7 дней». Я не отвечаю на произвольные медицинские вопросы."
-            DiaryTopic.MEDICINES -> "В вашем списке активных препаратов: ${medicines.count { it.active }}. Отметок приёма за ${query.days} дн.: ${intakes.count { it.takenAt in (System.currentTimeMillis()-query.days*86_400_000L)..System.currentTimeMillis() }}. Включённых напоминаний: ${reminders.count { it.enabled }}. Отметка не подтверждает фактический приём. Не меняйте лечение по данным дневника."
-            DiaryTopic.ALL -> listOf(DiaryTopic.PRESSURE,DiaryTopic.PULSE,DiaryTopic.WEIGHT,DiaryTopic.WAIST,DiaryTopic.SLEEP).joinToString("\n\n") { engine.summary(it,query.days,measurements) }
-            else -> engine.summary(query.topic,query.days,measurements)
+            DiaryTopic.MEDICINES -> "В вашем списке активных препаратов: ${medicines.count { it.active }}. Отметок приёма (${window.label}): ${intakes.count { it.takenAt in window.current }}. Включённых напоминаний: ${reminders.count { it.enabled }}. Отметка не подтверждает фактический приём. Не меняйте лечение по данным дневника."
+            DiaryTopic.ALL -> listOf(DiaryTopic.PRESSURE,DiaryTopic.PULSE,DiaryTopic.WEIGHT,DiaryTopic.WAIST,DiaryTopic.SLEEP).joinToString("\n\n") { engine.summary(query.copy(topic=it),measurements) }
+            else -> engine.summary(query,measurements)
         }
-        if(guarded == null && query.topic != DiaryTopic.UNKNOWN) { lastTopic=query.topic.name; lastDays=query.days }
+        if(guarded == null && query.topic != DiaryTopic.UNKNOWN) { lastTopic=query.topic.name; lastDays=query.days; lastCalendarOffset=query.calendarOffset ?: -1 }
         messages = ArrayList((messages.drop(1).takeLast(38)).let { listOf(INTRO)+it+q+answer })
         input=""
     }
@@ -55,7 +57,7 @@ fun LocalHealthAssistantScreen(measurements: List<Measurement>, medicines: List<
                 Text("Помощник", fontSize=23.sp,fontWeight=FontWeight.Bold)
                 Text("Локальная аналитика · без облака",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
             }
-            TextButton(onClick={ messages=arrayListOf(INTRO);lastTopic=DiaryTopic.UNKNOWN.name;lastDays=30 }) { Text("Очистить") }
+            TextButton(onClick={ messages=arrayListOf(INTRO);lastTopic=DiaryTopic.UNKNOWN.name;lastDays=30;lastCalendarOffset=-1 }) { Text("Очистить") }
         }
         Text("Только записи и расчёты. Не медицинская консультация.",style=MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
