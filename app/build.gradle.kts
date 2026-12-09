@@ -1,6 +1,8 @@
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 plugins {
     id("com.android.application")
@@ -108,7 +110,7 @@ val prepareOcrAssets = tasks.register("prepareOcrAssets") {
                         }
                     } }
                     check(tmp.length() == spec.first.toLong() && hash(tmp) == spec.second) { "OCR data integrity check failed: $language" }
-                    java.nio.file.Files.move(tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                    Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
                 } finally { connection.disconnect(); tmp.delete() }
             }
         }
