@@ -10,3 +10,5 @@
 • libpng — лицензия libpng; точный текст приведён отдельно.
 • libjpeg — лицензия Independent JPEG Group. This software is based in part on the work of the Independent JPEG Group.
 Полные тексты лицензий нативных библиотек взяты из исходников Tesseract4Android 4.9.0. Для окончательного выпуска требуется сверка всех разрешённых зависимостей, их NOTICE, нативных библиотек и весов модели с фактическим APK. Этот перечень — не утверждение о завершённой проверке всех транзитивных зависимостей.
+
+• Экспериментальная сборка: llama.cpp b6089 (ec428b02c347767f24c78111309e3f30d2ada289) — MIT. https://github.com/ggml-org/llama.cpp . Qwen2.5-0.5B-Instruct-GGUF — Apache 2.0, Qwen Team. Веса загружаются отдельно. https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF . Требуется финальная проверка полного набора нативных компонентов.

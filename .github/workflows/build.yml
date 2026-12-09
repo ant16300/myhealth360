@@ -3,7 +3,7 @@ run-name: Моё здоровье — сборка Android
 on:
   workflow_dispatch:
   push:
-    branches: [main, prep/health-native-project, prep/health-2.0]
+    branches: [main, prep/health-native-project, prep/health-2.0, prep/health-2.0-ai]
 permissions:
   contents: read
 concurrency:
@@ -21,7 +21,7 @@ jobs:
           java-version: '17'
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-36'
+          packages: 'platform-tools platforms;android-36 ndk;28.1.13356709 cmake;3.22.1'
       - uses: gradle/actions/setup-gradle@v4
       - name: Audit resolved runtime dependencies
         run: |
@@ -79,7 +79,7 @@ jobs:
           path: license-audit/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/prep/health-2.0'
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/prep/health-2.0' || github.ref == 'refs/heads/prep/health-2.0-ai'
         with:
           name: moe-zdorovie-2.0-alpha-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk

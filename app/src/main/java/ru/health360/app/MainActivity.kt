@@ -723,7 +723,7 @@ data class BackupPayload(
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val context = androidx.compose.ui.platform.LocalContext.current
     var licenseName by remember { mutableStateOf<String?>(null) }
-    val licenseFiles = remember { listOf("Components.txt" to "Сторонние компоненты", "Apache-2.0.txt" to "Apache License 2.0", "Tesseract.txt" to "Tesseract OCR", "Leptonica.txt" to "Leptonica", "libpng.txt" to "libpng", "IJG-libjpeg.txt" to "Independent JPEG Group") }
+    val licenseFiles = remember { listOf("Components.txt" to "Сторонние компоненты", "Apache-2.0.txt" to "Apache License 2.0", "Tesseract.txt" to "Tesseract OCR", "Leptonica.txt" to "Leptonica", "libpng.txt" to "libpng", "IJG-libjpeg.txt" to "Independent JPEG Group", "llama.cpp.txt" to "llama.cpp (MIT)") }
     licenseName?.let { name ->
         val content = remember(name) { runCatching { context.assets.open("licenses/$name").bufferedReader().use { it.readText() } }.getOrElse { "Не удалось открыть текст лицензии" } }
         AlertDialog(onDismissRequest = { licenseName = null }, title = { Text(licenseFiles.firstOrNull { it.first == name }?.second ?: "Лицензия") }, text = { Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) { Text(content, fontSize = 12.sp) } }, confirmButton = { TextButton(onClick = { licenseName = null }) { Text("Закрыть") } })

@@ -17,6 +17,15 @@ android {
         versionName = "2.0.0-alpha01"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    ndkVersion = "28.1.13356709"
+    defaultConfig {
+        externalNativeBuild {
+            cmake { abiFilters.addAll(listOf("arm64-v8a", "x86_64")) }
+        }
+    }
+    externalNativeBuild {
+        cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" }
+    }
     buildFeatures { compose = true }
 
     // Production signing is activated only in CI when all release secrets are supplied.
