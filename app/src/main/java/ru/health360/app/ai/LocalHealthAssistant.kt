@@ -89,8 +89,9 @@ fun LocalHealthAssistantScreen(measurements: List<Measurement>, medicines: List<
         }
         Text("Только записи и расчёты. Не медицинская консультация.",style=MaterialTheme.typography.bodySmall)
         if (supported) {
-            Text(if (installed) "Qwen 2.5 · нейросеть для понимания запросов" else "Дополнительная локальная нейросеть (491 МБ)", style = MaterialTheme.typography.labelMedium)
+            Text(if (installed) "Qwen 2.5 · нейросеть для понимания запросов" else "Дополнительная локальная нейросеть (${NativeModel.downloadDescription})", style = MaterialTheme.typography.labelMedium)
             if (!installed) {
+                Text("Необязательно. Для импорта нужно 1,35 ГБ свободного места; загрузка файла может расходовать мобильный трафик. Без модели дневник и расчёты продолжают работать.", style = MaterialTheme.typography.bodySmall)
                 Row {
                     TextButton(enabled = !busy, onClick = { runCatching { uriHandler.openUri(NativeModel.modelUrl) } }) { Text("Скачать модель") }
                     TextButton(enabled = !busy, onClick = { picker.launch(arrayOf("*/*")) }) { Text("Установить файл") }

@@ -12,6 +12,9 @@ internal object NativeModel {
     const val modelUrl = "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/blob/main/qwen2.5-1.5b-instruct-q4_k_m.gguf"
     private const val expectedHash = "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e"
     private const val maxBytes = 1_250_000_000L
+    private const val reserveBytes = 100_000_000L
+    const val downloadDescription = "около 1,12 ГБ"
+    internal fun enoughStorage(availableBytes: Long): Boolean = availableBytes >= maxBytes + reserveBytes
     val available: Boolean by lazy { runCatching { System.loadLibrary("mz_local_model") }.isSuccess }
     private fun file(context: Context) = File(context.filesDir, "local-qwen-15b-q4.gguf")
     fun installed(context: Context) = file(context).isFile
@@ -22,6 +25,7 @@ internal object NativeModel {
     }
     suspend fun install(context: Context, uri: Uri) = withContext(Dispatchers.IO) {
         require(supported(context)) { "Нейросеть не поддерживается на этом устройстве" }
+        require(enoughStorage(context.filesDir.usableSpace)) { "Для установки модели нужно не менее 1,35 ГБ свободного места" }
         val tmp = File.createTempFile("qwen-", ".tmp", context.filesDir)
         try {
             val digest = MessageDigest.getInstance("SHA-256")
@@ -34,6 +38,9 @@ internal object NativeModel {
                     val n = source.read(buffer)
                     if (n < 0) break
                     size += n
+                    if (size / (8L * 1024 * 1024) != (size - n) / (8L * 1024 * 1024)) {
+                        require(context.filesDir.usableSpace >= n.toLong() + reserveBytes) { "Недостаточно свободного места для модели" }
+                    }
                     require(size <= maxBytes) { "Размер файла превышен" }
                     digest.update(buffer, 0, n); out.write(buffer, 0, n)
                 }
