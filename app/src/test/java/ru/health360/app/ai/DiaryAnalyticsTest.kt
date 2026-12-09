@@ -42,4 +42,29 @@ class DiaryAnalyticsTest {
         assertNotNull(engine.guard("Как снизить давление?"))
         assertNotNull(engine.guard("Какие таблетки пить?"))
     }
+
+    @Test fun calendarTodayAndYesterdayUseLocalMidnight() {
+        val zone = java.time.ZoneId.of("Europe/Riga")
+        val today = java.time.LocalDate.of(2026, 12, 10)
+        val midnight = today.atStartOfDay(zone).toInstant().toEpochMilli()
+        val instant = midnight + 8 * 3_600_000L
+        val local = DiaryAnalytics(instant, zone)
+        val query = local.parse("давление сегодня")
+        assertEquals(0,query.calendarOffset)
+        assertEquals(midnight..instant,local.window(query).current)
+        val yesterday = local.parse("а вчера?", query)
+        assertEquals(DiaryTopic.PRESSURE,yesterday.topic)
+        assertEquals(1,yesterday.calendarOffset)
+        assertEquals((midnight-86_400_000L)..(midnight-1),local.window(yesterday).current)
+        assertNull(local.parse("а за неделю?", yesterday).calendarOffset)
+        assertEquals(1,local.parse("пульс", yesterday).calendarOffset)
+    }
+    @Test fun calendarDayHandlesDaylightSavingTransition() {
+        val zone = java.time.ZoneId.of("Europe/Riga")
+        val date = java.time.LocalDate.of(2026,3,29)
+        val next = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val local = DiaryAnalytics(next+3_600_000L,zone)
+        val yesterday = local.window(local.parse("сон вчера"))
+        assertEquals(23*3_600_000L,yesterday.current.last-yesterday.current.first+1)
+    }
 }
