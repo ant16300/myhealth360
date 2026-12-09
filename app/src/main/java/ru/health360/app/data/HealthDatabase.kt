@@ -91,6 +91,9 @@ data class HealthDocument(
         if (reminders.isNotEmpty()) insertReminders(reminders)
         if (intakes.isNotEmpty()) insertIntakes(intakes)
     }
+    @Transaction suspend fun snapshotBackup(): ru.health360.app.BackupPayload =
+        ru.health360.app.BackupPayload(measurements = exportMeasurements(), medicines = exportMedicines(), reminders = exportReminders(), intakes = exportIntakes())
+    @Query("SELECT * FROM reminders WHERE id = :id LIMIT 1") suspend fun reminderById(id: Long): Reminder?
     @Query("SELECT * FROM measurements ORDER BY measuredAt DESC") suspend fun exportMeasurements(): List<Measurement>
     @Query("SELECT * FROM medicines ORDER BY name") suspend fun exportMedicines(): List<Medicine>
     @Query("SELECT * FROM reminders ORDER BY hour, minute") suspend fun exportReminders(): List<Reminder>

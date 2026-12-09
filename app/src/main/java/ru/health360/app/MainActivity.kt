@@ -49,6 +49,8 @@ import ru.health360.app.ai.LocalHealthAssistantScreen
 import ru.health360.app.ai.LabPhotoScreen
 import ru.health360.app.health.HealthConnectCard
 import com.google.gson.Gson
+import ru.health360.app.data.BackupCodec
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import ru.health360.app.reminders.ReminderScheduler
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -88,18 +90,25 @@ class MainActivity : ComponentActivity() {
     LaunchedEffect(reminders) { ReminderScheduler.scheduleAll(context, reminders) }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(Unit) { if (android.os.Build.VERSION.SDK_INT >= 33) notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
-    val exportBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) scope.launch {
+    var backupPassword by remember { mutableStateOf("") }
+    var passwordMode by remember { mutableStateOf<String?>(null) }
+    var encryptedImport by remember { mutableStateOf<ByteArray?>(null) }
+    var backupBusy by remember { mutableStateOf(false) }
+    val exportBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val password = backupPassword
+        backupPassword = ""
+        if (uri != null && password.isNotEmpty()) scope.launch {
+            backupBusy = true
             runCatching {
-                val payload = BackupPayload(
-                    exportedAt = System.currentTimeMillis(),
-                    measurements = dao.exportMeasurements(), medicines = dao.exportMedicines(),
-                    reminders = dao.exportReminders(), intakes = dao.exportIntakes()
-                )
-                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(Gson().toJson(payload)) }
-                    ?: error("Не удалось открыть файл для записи")
-                Toast.makeText(context, "Резервная копия сохранена", Toast.LENGTH_LONG).show()
-            }.onFailure { Toast.makeText(context, "Ошибка экспорта: ${it.message}", Toast.LENGTH_LONG).show() }
+                val payload = dao.snapshotBackup()
+                withContext(Dispatchers.IO) {
+                    val bytes = BackupCodec.encrypt(Gson().toJson(payload), password)
+                    context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
+                        ?: error("Не удалось открыть файл для записи")
+                }
+                Toast.makeText(context, "Защищённая копия сохранена", Toast.LENGTH_LONG).show()
+            }.onFailure { Toast.makeText(context, "Не удалось создать копию", Toast.LENGTH_LONG).show() }
+            backupBusy = false
         }
     }
     val exportCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
@@ -179,12 +188,20 @@ class MainActivity : ComponentActivity() {
     }
     val importBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
+            backupBusy = true
             runCatching {
-                val json = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: error("Не удалось прочитать файл")
-                val payload = Gson().fromJson(json, BackupPayload::class.java) ?: error("Файл резервной копии пуст")
-                require(payload.formatVersion == 1) { "Неподдерживаемая версия резервной копии" }
-                pendingImportBackup = payload
-            }.onFailure { Toast.makeText(context, "Ошибка импорта: ${it.message}", Toast.LENGTH_LONG).show() }
+                val bytes = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { BackupCodec.readLimited(it) }
+                        ?: error("Не удалось прочитать файл")
+                }
+                if (BackupCodec.isEncrypted(bytes)) {
+                    encryptedImport = bytes
+                    passwordMode = "import"
+                } else {
+                    pendingImportBackup = withContext(Dispatchers.Default) { BackupCodec.parse(bytes.toString(Charsets.UTF_8)) }
+                }
+            }.onFailure { Toast.makeText(context, "Файл копии повреждён или не поддерживается", Toast.LENGTH_LONG).show() }
+            backupBusy = false
         }
     }
     val addDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -253,13 +270,45 @@ class MainActivity : ComponentActivity() {
                 1 -> MeasurementsScreen(measurements, onAdd = { records -> scope.launch { records.forEach { dao.addMeasurement(it) } } }, onDelete = { item -> scope.launch { dao.deleteMeasurement(item) } })
                 2 -> MedicinesScreen(medicines, intakes, onSave = { scope.launch { dao.saveMedicine(it) } }, onDelete = { scope.launch { dao.deleteMedicine(it) } }, onToggle = { scope.launch { dao.saveMedicine(it.copy(active = !it.active)) } }, onTake = { med -> scope.launch { dao.addIntake(MedicationIntake(medicineId = med.id, medicineName = med.name, dose = med.dose)) } })
                 3 -> RemindersScreen(reminders, onSave = { scope.launch { dao.saveReminder(it) } }, onDelete = { scope.launch { dao.deleteReminder(it) } }, onToggle = { scope.launch { dao.saveReminder(it.copy(enabled = !it.enabled)) } })
-                4 -> AnalyticsScreen(measurements, intakes, dao, onExport = { exportBackup.launch("health360-backup.json") }, onImport = { importBackup.launch(arrayOf("application/json", "text/*")) }, onPdf = { exportPdf.launch("health360-report.pdf") }, onCsv = { exportCsv.launch("health360-measurements.csv") })
+                4 -> AnalyticsScreen(measurements, intakes, dao, onExport = { if (!backupBusy) passwordMode = "export" }, onImport = { if (!backupBusy) importBackup.launch(arrayOf("*/*")) }, onPdf = { exportPdf.launch("health360-report.pdf") }, onCsv = { exportCsv.launch("health360-measurements.csv") })
                 5 -> ArchiveScreen(documents, onAdd = { addDocument.launch(arrayOf("application/pdf", "image/*")) }, onOpen = { uri -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(uri), "*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }.onFailure { Toast.makeText(context, "Не найдено приложение для открытия файла", Toast.LENGTH_LONG).show() } }, onDelete = { id -> scope.launch { dao.deleteDocument(id) } })
                 6 -> LabPhotoScreen(dao)
                 7 -> LocalHealthAssistantScreen(measurements, medicines, reminders, intakes)
-                else -> AboutAppScreen(version = "${packageInfo.versionName ?: "—"} · сборка ${PackageInfoCompat.getLongVersionCode(packageInfo)}")
+                else -> AboutAppScreen(version = packageInfo.versionName ?: "—")
             }
         }
+    }
+    passwordMode?.let { mode ->
+        var password by remember(mode) { mutableStateOf("") }
+        var confirmation by remember(mode) { mutableStateOf("") }
+        val exporting = mode == "export"
+        AlertDialog(
+            onDismissRequest = { passwordMode = null; encryptedImport = null },
+            title = { Text(if (exporting) "Защитить резервную копию" else "Открыть резервную копию") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (exporting) "Придумайте пароль от 8 символов. Без него восстановление невозможно. Фото и PDF архива пока не входят в копию." else "Введите пароль, заданный при создании копии.")
+                OutlinedTextField(password, { password = it }, label = { Text("Пароль") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                if (exporting) OutlinedTextField(confirmation, { confirmation = it }, label = { Text("Повторите пароль") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+            } },
+            confirmButton = { TextButton(enabled = if (exporting) password.length >= 8 && password == confirmation else password.isNotEmpty(), onClick = {
+                passwordMode = null
+                if (exporting) {
+                    backupPassword = password
+                    exportBackup.launch("moe-zdorovie-backup.mzbackup")
+                } else {
+                    val bytes = encryptedImport
+                    encryptedImport = null
+                    if (bytes != null) scope.launch {
+                        backupBusy = true
+                        runCatching {
+                            pendingImportBackup = withContext(Dispatchers.Default) { BackupCodec.parse(BackupCodec.decrypt(bytes, password)) }
+                        }.onFailure { Toast.makeText(context, "Неверный пароль или повреждённая копия. Выберите файл повторно.", Toast.LENGTH_LONG).show() }
+                        backupBusy = false
+                    }
+                }
+            }) { Text(if (exporting) "Сохранить" else "Открыть") } },
+            dismissButton = { TextButton(onClick = { passwordMode = null; encryptedImport = null }) { Text("Отмена") } }
+        )
     }
     pendingImportBackup?.let { payload ->
         AlertDialog(
@@ -280,7 +329,10 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private fun csvEscape(value: String): String = "\"${value.replace("\"", "\"\"")}\""
+private fun csvEscape(value: String): String {
+    val safe = if (value.trimStart().firstOrNull() in listOf('=', '+', '-', '@', '\t', '\r')) "'$value" else value
+    return "\"${safe.replace("\"", "\"\"")}\""
+}
 
 
 @Composable private fun ScreenTitle(title: String, subtitle: String) {
@@ -495,8 +547,8 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
     ScreenTitle("Аналитика", "Локальная сводка и динамика без постановки диагнозов")
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf(30,90,365).forEach { days -> FilterChip(selected = period == days, onClick = { period = days }, label = { Text("$days дней") }) } }
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = onExport, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.FileDownload, null); Spacer(Modifier.width(3.dp)); Text("Бэкап") }
-        OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.FileUpload, null); Spacer(Modifier.width(3.dp)); Text("Импорт") }
+        OutlinedButton(onClick = onExport, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.FileDownload, null); Spacer(Modifier.width(3.dp)); Text("Защищённая копия") }
+        OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.FileUpload, null); Spacer(Modifier.width(3.dp)); Text("Восстановить копию") }
         OutlinedButton(onClick = onPdf, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.PictureAsPdf, null); Spacer(Modifier.width(3.dp)); Text("Отчёт врачу") }
     }
     OutlinedButton(onClick = onCsv, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.TableChart, null); Spacer(Modifier.width(7.dp)); Text("Экспорт измерений в CSV (Excel)") }
