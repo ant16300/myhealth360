@@ -23,6 +23,8 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-36'
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: true
       - name: Audit resolved runtime dependencies
         run: |
           ./gradlew --no-daemon :app:dependencies --configuration debugRuntimeClasspath > /tmp/runtime-dependencies.txt
@@ -40,7 +42,7 @@ jobs:
             exit 1
           fi
       - name: Unit tests
-        run: ./gradlew --no-daemon :app:testDebugUnitTest
+        run: ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest
       - name: Build debug APK for device testing only
         run: ./gradlew --no-daemon assembleDebug
       - name: Check APK size and separate model distribution
