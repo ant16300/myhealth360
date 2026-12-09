@@ -896,7 +896,7 @@ data class BackupPayload(
             OutlinedTextField(eraseText, { eraseText = it }, singleLine = true)
         } }, confirmButton = { TextButton(enabled = eraseText == "УДАЛИТЬ" && !busy, onClick = { erase = false; eraseText = ""; onErase() }) { Text("Удалить", color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton(onClick = { erase = false; eraseText = "" }) { Text("Отмена") } })
     var licenseName by remember { mutableStateOf<String?>(null) }
-    val licenseFiles = remember { listOf("Components.txt" to "Сторонние компоненты", "Apache-2.0.txt" to "Apache License 2.0", "Tesseract.txt" to "Tesseract OCR", "Leptonica.txt" to "Leptonica", "libpng.txt" to "libpng", "IJG-libjpeg.txt" to "Independent JPEG Group") }
+    val licenseFiles = remember { listOf("Components.txt" to "Сторонние компоненты", "Apache-2.0.txt" to "Apache License 2.0", "Tesseract.txt" to "Tesseract OCR", "Leptonica.txt" to "Leptonica", "libpng.txt" to "libpng", "IJG-libjpeg.txt" to "Independent JPEG Group", "SQLCipher-Android.txt" to "SQLCipher for Android", "SQLCipher-Core.txt" to "SQLCipher core", "LibTomCrypt.txt" to "LibTomCrypt") }
     licenseName?.let { name ->
         val content = remember(name) { runCatching { context.assets.open("licenses/$name").bufferedReader().use { it.readText() } }.getOrElse { "Не удалось открыть текст лицензии" } }
         AlertDialog(onDismissRequest = { licenseName = null }, title = { Text(licenseFiles.firstOrNull { it.first == name }?.second ?: "Лицензия") }, text = { Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) { Text(content, fontSize = 12.sp) } }, confirmButton = { TextButton(onClick = { licenseName = null }) { Text("Закрыть") } })
@@ -961,7 +961,7 @@ data class BackupPayload(
         }
         item {
             AboutInfoCard("Данные и конфиденциальность",
-                "Записи дневника, список препаратов, напоминания и журнал приёма сохраняются в локальной базе данных приложения на устройстве. Приложение не предоставляет разработчику доступ к этим записям через личный кабинет. По выбору пользователя файлы резервных копий и отчёты могут сохраняться или передаваться через другие приложения и сервисы — их обработка регулируется правилами соответствующих сервисов. Языковые файлы OCR входят в APK; фотографии и результаты распознаются локально, без отправки по сети. При подключении Health Connect чтение отдельных показателей возможно только после выдачи пользователем соответствующих разрешений.")
+                "Записи дневника, список препаратов, напоминания и журнал приёма сохраняются в локальной зашифрованной базе SQLCipher. Ключ защищён Android Keystore. Для переноса на другое устройство нужна резервная копия. Отдельно хранимые фотографии, PDF и экспортированные отчёты не шифруются этой базой. Приложение не предоставляет разработчику доступ к этим записям через личный кабинет. По выбору пользователя файлы резервных копий и отчёты могут сохраняться или передаваться через другие приложения и сервисы — их обработка регулируется правилами соответствующих сервисов. Языковые файлы OCR входят в APK; фотографии и результаты распознаются локально, без отправки по сети. При подключении Health Connect чтение отдельных показателей возможно только после выдачи пользователем соответствующих разрешений.")
         }
         item {
             AboutInfoCard("Ответственность и ограничения",

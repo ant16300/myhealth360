@@ -49,3 +49,9 @@ jobs:
             adb shell am instrument -w -e class ru.health360.app.ai.OcrOfflineTest ru.health360.app.test/androidx.test.runner.AndroidJUnitRunner > /tmp/ocr.log
             cat /tmp/ocr.log
             grep -F 'OK (1 test)' /tmp/ocr.log
+            adb shell am instrument -w -e class ru.health360.app.DiaryEraseTest ru.health360.app.test/androidx.test.runner.AndroidJUnitRunner > /tmp/erase.log
+            cat /tmp/erase.log
+            grep -F 'OK (1 test)' /tmp/erase.log
+            adb shell am instrument -w -e class ru.health360.app.PreservingCipherFactoryTest ru.health360.app.test/androidx.test.runner.AndroidJUnitRunner > /tmp/preserve.log
+            cat /tmp/preserve.log
+            grep -F 'OK (1 test)' /tmp/preserve.log

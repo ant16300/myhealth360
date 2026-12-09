@@ -151,7 +151,7 @@ abstract class HealthDatabase : RoomDatabase() {
             var room: HealthDatabase? = null
             try {
                 room = Room.databaseBuilder(context, HealthDatabase::class.java, name)
-                    .openHelperFactory(net.zetetic.database.sqlcipher.SupportOpenHelperFactory(key.copyOf(), null, false, 1))
+                    .openHelperFactory(PreservingCipherFactory(key))
                     .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                 val opened = room.openHelper.writableDatabase
@@ -168,9 +168,16 @@ abstract class HealthDatabase : RoomDatabase() {
                     atomic.failWrite(stream)
                     throw e
                 }
-                check(marker.isFile)
-                // Keep the original in this experimental branch. Production cleanup and
-                // corruption behavior of Room's open helper are separate release gates.
+                check(marker.isFile && marker.readBytes().contentEquals(byteArrayOf(1)))
+                // The verified encrypted Room database is now authoritative.
+                // Remove only the obsolete app-private plaintext database and SQLite sidecars.
+                // Never remove documents, the committed database or its key here.
+                if (listOf("", "-wal", "-shm", "-journal").any { java.io.File(source.path + it).exists() }) {
+                    android.database.sqlite.SQLiteDatabase.deleteDatabase(source)
+                    check(listOf("", "-wal", "-shm", "-journal").none { java.io.File(source.path + it).exists() }) {
+                        "Old plaintext diary cleanup incomplete"
+                    }
+                }
                 return room
             } catch (e: Exception) {
                 room?.close()

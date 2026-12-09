@@ -1,2 +1,2 @@
-# Compatibility test scope
-Fresh disposable x86_64 AOSP emulators, API 26, 34 and 36. Tests first encrypted diary creation, synthetic row persistence across separate instrumentation invocations, bundled OCR, APK size. No production data. Not a real ARM64 device test, not an Android 17 test, not a network traffic audit. Do not claim compatibility until CI succeeds.
+# Consolidated candidate compatibility
+Retest exact current preparation tree 853322e plus test-only changes on AOSP x86_64 API 26, 34, 36. Fresh installation, restart, bundled OCR, APK size, non-destructive encrypted open, all-five-table logical erasure on isolated synthetic encrypted fixture and subsequent database use. This does not test the confirmation UI, physical flash erasure, separate attachment deletion, ARM64 or Android 17. No production data. No release publication.
