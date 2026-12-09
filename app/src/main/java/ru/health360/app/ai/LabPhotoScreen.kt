@@ -67,7 +67,15 @@ fun LabPhotoScreen(dao: HealthDao) {
                 val decodedBitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
                     ?: throw IllegalStateException("Не удалось прочитать изображение")
                 bitmap = decodedBitmap
-                val preparedBitmap = prepareForOcr(decodedBitmap)
+                val orientation = runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                        android.media.ExifInterface(stream).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)
+                    } ?: 1
+                }.getOrDefault(1)
+                val oriented = OcrOrientation.correct(decodedBitmap, orientation)
+                if (oriented !== decodedBitmap) decodedBitmap.recycle()
+                bitmap = oriented
+                val preparedBitmap = prepareForOcr(oriented)
                 ocrBitmap = preparedBitmap
                 val tess = TessBaseAPI()
                 api = tess
