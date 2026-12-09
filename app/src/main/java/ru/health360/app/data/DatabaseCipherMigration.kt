@@ -106,7 +106,7 @@ internal object DatabaseCipherMigration {
         }
     }
 
-    private val preserveOnCorruption = net.zetetic.database.DatabaseErrorHandler {
+    private val preserveOnCorruption = net.zetetic.database.DatabaseErrorHandler { _, _ ->
         throw IllegalStateException("Encrypted database damaged; preserving original")
     }
 
