@@ -33,3 +33,12 @@ https://github.com/google/j2objc
 https://github.com/square/okio
 https://github.com/JetBrains/java-annotations
 https://github.com/jspecify/jspecify
+
+## Дополнительный аудит SQLCipher 4.21.0
+
+Официальная страница Community Edition подтверждает, что net.zetetic:sqlcipher-android:4.21.0 доступна без коммерческой подписки. BSD-style требует доступной пользователю атрибуции и полного текста лицензии; перечень интегрированных компонентов и применимых лицензий нужно сверить с конкретным AAR. До включения в финальный APK добавить точные тексты лицензий SQLCipher и криптографического провайдера, проверить NOTICE и отразить использование в офлайн-экране лицензий. Не подменять аудит лицензий проверкой работоспособности. Источники:
+- https://www.zetetic.net/sqlcipher/sqlcipher-for-android-community/
+- https://www.zetetic.net/sqlcipher/license/
+- https://www.zetetic.net/sqlcipher/community/
+
+Проверки чистой установки зашифрованного кандидата на AOSP API 26, 34, 36 (run 48419873927) успешны. Это техническая совместимость, а не правовое заключение. Внутренний лимит APK по решению автора — 200 МБ; веса моделей отдельно.
