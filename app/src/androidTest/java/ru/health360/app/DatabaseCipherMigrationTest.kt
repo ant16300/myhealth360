@@ -69,4 +69,28 @@ class DatabaseCipherMigrationTest {
         }
         Unit
     }
+
+    @Test fun damagedCommittedFileIsPreservedAndNeverRecreated() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val id = UUID.randomUUID().toString()
+        val src = ctx.getDatabasePath("corrupt-source-$id.db")
+        val dst = ctx.getDatabasePath("corrupt-destination-$id.db")
+        val alias = "corrupt-test-$id"
+        val keyFile = File(ctx.cacheDir, "$alias.key")
+        val envelope = DatabaseKeyEnvelope(keyFile, alias)
+        val key = envelope.loadOrCreate(false)
+        try {
+            check(dst.parentFile!!.isDirectory || dst.parentFile!!.mkdirs())
+            val corrupt = ByteArray(8192) { index -> (index % 251).toByte() }
+            dst.writeBytes(corrupt)
+            assertTrue(runCatching { DatabaseCipherMigration.prepare(src,dst,envelope) }.isFailure)
+            assertTrue(dst.isFile)
+            assertArrayEquals(corrupt,dst.readBytes())
+            assertFalse(src.exists())
+        } finally {
+            key.fill(0)
+            dst.delete(); keyFile.delete()
+            KeyStore.getInstance("AndroidKeyStore").apply { load(null); deleteEntry(alias) }
+        }
+    }
 }

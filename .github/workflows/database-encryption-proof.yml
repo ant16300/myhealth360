@@ -1,7 +1,7 @@
 name: Database encryption proof
 on:
   push:
-    branches: [prep/health-2.0-db-migrate]
+    branches: [prep/health-2.0-db-preserve]
   workflow_dispatch:
 permissions:
   contents: read
@@ -41,4 +41,4 @@ jobs:
             adb shell am instrument -w -e class ru.health360.app.EncryptedRoomMigrationTest ru.health360.app.test/androidx.test.runner.AndroidJUnitRunner | tee /tmp/encrypted-room.log
             grep -F 'OK (1 test)' /tmp/encrypted-room.log
             adb shell am instrument -w -e class ru.health360.app.DatabaseCipherMigrationTest ru.health360.app.test/androidx.test.runner.AndroidJUnitRunner | tee /tmp/cipher-migration.log
-            grep -F 'OK (1 test)' /tmp/cipher-migration.log
+            grep -F 'OK (2 tests)' /tmp/cipher-migration.log

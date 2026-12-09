@@ -45,7 +45,8 @@ internal object DatabaseCipherMigration {
                 return@synchronized key
             }
             check(source.isFile)
-            PlainDatabase.openDatabase(source.absolutePath, null, PlainDatabase.OPEN_READWRITE).use { db ->
+            PlainDatabase.openDatabase(source.absolutePath, null, PlainDatabase.OPEN_READWRITE,
+                android.database.DatabaseErrorHandler { throw IllegalStateException("Source database damaged; preserving original") }).use { db ->
                 db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { cur ->
                     check(cur.moveToFirst() && cur.getInt(0) == 0) { "Source WAL busy" }
                 }
@@ -53,7 +54,7 @@ internal object DatabaseCipherMigration {
                     check(cur.moveToFirst() && cur.getString(0) == "ok" && !cur.moveToNext()) { "Source integrity failure" }
                 }
             }
-            CipherDatabase.openOrCreateDatabase(pending, key, null, null, null).use { db ->
+            CipherDatabase.openOrCreateDatabase(pending, key, null, preserveOnCorruption, null).use { db ->
                 db.rawQuery("PRAGMA journal_mode=DELETE", emptyArray<String>()).use { it.moveToFirst() }
                 db.execSQL("ATTACH DATABASE ? AS plain KEY ''", arrayOf<Any>(source.absolutePath))
                 try {
@@ -105,9 +106,14 @@ internal object DatabaseCipherMigration {
         }
     }
 
+    private val preserveOnCorruption = net.zetetic.database.DatabaseErrorHandler {
+        throw IllegalStateException("Encrypted database damaged; preserving original")
+    }
+
     private fun verify(file: File, key: ByteArray) {
         check(file.isFile && file.length() > 0) { "Encrypted candidate missing" }
-        CipherDatabase.openOrCreateDatabase(file, key, null, null, null).use { db ->
+        CipherDatabase.openDatabase(file.absolutePath, key, null, CipherDatabase.OPEN_READONLY,
+            preserveOnCorruption, null).use { db ->
             db.rawQuery("PRAGMA integrity_check", emptyArray<String>()).use { c ->
                 check(c.moveToFirst() && c.getString(0) == "ok" && !c.moveToNext()) { "Encrypted integrity failure" }
             }
