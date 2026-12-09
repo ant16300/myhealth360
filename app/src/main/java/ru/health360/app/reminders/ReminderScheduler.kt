@@ -72,6 +72,8 @@ class ReminderReceiver : BroadcastReceiver() {
                     try { NotificationManagerCompat.from(context).notify(id.toInt(), notification) } catch (_: SecurityException) { }
                 }
                 ReminderScheduler.scheduleNext(context, reminder)
+            } catch (_: Exception) {
+                // Opening the diary may fail; do not crash the receiver or invent reminders.
             } finally { pending.finish() }
         }
     }
@@ -85,6 +87,8 @@ class BootReceiver : BroadcastReceiver() {
             try {
                 val reminders = HealthDatabase.get(context).dao().exportReminders()
                 ReminderScheduler.scheduleAll(context, reminders)
+            } catch (_: Exception) {
+                // Opening the diary may fail; do not crash the receiver or invent reminders.
             } finally { pending.finish() }
         }
     }

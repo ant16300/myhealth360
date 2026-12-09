@@ -69,10 +69,32 @@ class MainActivity : ComponentActivity() {
         // Discard the experimental lock settings; opening the diary never requires app authentication.
         getSharedPreferences("privacy_options", MODE_PRIVATE).edit().clear().apply()
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-        val dao = HealthDatabase.get(this).dao()
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Mint, secondary = Sky, background = Bg, surface = Panel, surfaceVariant = PanelRaised, onBackground = Color.White, onSurface = Color.White)) {
-                HealthApp(dao)
+                var dao by remember { mutableStateOf<HealthDao?>(null) }
+                var failed by remember { mutableStateOf(false) }
+                var retry by remember { mutableIntStateOf(0) }
+                LaunchedEffect(retry) {
+                    failed = false
+                    try { dao = withContext(Dispatchers.IO) { HealthDatabase.get(applicationContext).dao() } }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (_: Exception) { failed = true }
+                }
+                val ready = dao
+                if (ready != null) HealthApp(ready)
+                else Surface(modifier = Modifier.fillMaxSize()) {
+                    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (failed) {
+                            Text("Не удалось открыть дневник. Не удаляйте приложение: сохранённые данные могут быть нужны для восстановления.")
+                            Spacer(Modifier.height(12.dp))
+                            Button(onClick = { retry++ }) { Text("Повторить") }
+                        } else {
+                            CircularProgressIndicator()
+                            Spacer(Modifier.height(12.dp))
+                            Text("Подготовка дневника")
+                        }
+                    }
+                }
             }
         }
     }

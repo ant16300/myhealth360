@@ -134,7 +134,48 @@ abstract class HealthDatabase : RoomDatabase() {
         }
         @Volatile private var INSTANCE: HealthDatabase? = null
         fun get(context: Context): HealthDatabase = INSTANCE ?: synchronized(this) {
-            INSTANCE ?: Room.databaseBuilder(context.applicationContext, HealthDatabase::class.java, "health360.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { INSTANCE = it }
+            INSTANCE ?: openEncrypted(context.applicationContext).also { INSTANCE = it }
+        }
+
+        // Experimental integration: all callers must open on a background dispatcher.
+        // Never re-create the diary from a stale plaintext source after committing.
+        private fun openEncrypted(context: Context): HealthDatabase {
+            val source = context.getDatabasePath("health360.db")
+            val name = "health360-encrypted.db"
+            val destination = context.getDatabasePath(name)
+            val stateDir = java.io.File(context.noBackupFilesDir, "diary-db")
+            val marker = java.io.File(stateDir, "committed")
+            check(!marker.exists() || destination.isFile) { "Committed encrypted diary unavailable" }
+            val envelope = DatabaseKeyEnvelope(java.io.File(stateDir, "key-envelope"), "health360-db-wrap-v1")
+            val key = DatabaseCipherMigration.prepare(source, destination, envelope)
+            var room: HealthDatabase? = null
+            try {
+                room = Room.databaseBuilder(context, HealthDatabase::class.java, name)
+                    .openHelperFactory(net.zetetic.database.sqlcipher.SupportOpenHelperFactory(key.copyOf(), null, false, 1))
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .build()
+                val opened = room.openHelper.writableDatabase
+                opened.query("PRAGMA integrity_check").use { cursor ->
+                    check(cursor.moveToFirst() && cursor.getString(0) == "ok" && !cursor.moveToNext())
+                }
+                check(destination.isFile)
+                val atomic = android.util.AtomicFile(marker)
+                val stream = atomic.startWrite()
+                try {
+                    stream.write(byteArrayOf(1))
+                    atomic.finishWrite(stream)
+                } catch (e: Exception) {
+                    atomic.failWrite(stream)
+                    throw e
+                }
+                check(marker.isFile)
+                // Keep the original in this experimental branch. Production cleanup and
+                // corruption behavior of Room's open helper are separate release gates.
+                return room
+            } catch (e: Exception) {
+                room?.close()
+                throw e
+            } finally { key.fill(0) }
         }
     }
 }

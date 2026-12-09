@@ -84,7 +84,13 @@ class UpgradeTest {
                     while (dao.exportDocuments().none { it.title == filename }) delay(200)
                 }
             }
-            "check" -> Unit
+            "check" -> {
+                val encrypted = ctx.getDatabasePath("health360-encrypted.db")
+                assertTrue("Encrypted database not present", encrypted.isFile)
+                val header = encrypted.inputStream().use { input -> ByteArray(16).also { assertEquals(16,input.read(it)) } }
+                assertFalse(header.contentEquals("SQLite format 3\u0000".toByteArray()))
+                assertTrue(java.io.File(ctx.noBackupFilesDir,"diary-db/committed").isFile)
+            }
             else -> error("Specify seed or check")
         }
         val measurement = dao.exportMeasurements().single { it.note == note }
