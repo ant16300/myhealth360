@@ -2,7 +2,7 @@ name: Private release signing verification
 run-name: Проверка совместимости подписи 2.0
 on:
   push:
-    branches: [prep/health-2.0-encrypted-signed]
+    branches: [prep/health-2.0-encrypted-signed, prep/health-2.0-signed-inventory]
   workflow_dispatch:
 permissions:
   contents: read
@@ -76,6 +76,44 @@ jobs:
           cmp "$RUNNER_TEMP/1.7.6-certificates.txt" "$RUNNER_TEMP/candidate-certificates.txt"
           grep -F "versionCode='18' versionName='2.0.0-alpha01'" "$RUNNER_TEMP/candidate-badging.txt"
           echo "Both prior published APKs and the candidate have identical signing certificates."
+      - name: Audit production-signed package contents
+        run: |
+          set -euo pipefail
+          candidate=app/build/outputs/apk/release/app-release.apk
+          mkdir -p signed-evidence
+          sha256sum "$candidate" > signed-evidence/apk-sha256.txt
+          tools_dir="$(dirname "$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)")"
+          "$tools_dir/aapt" dump permissions "$candidate" > signed-evidence/permissions.txt
+          if grep -F 'REQUEST_INSTALL_PACKAGES' signed-evidence/permissions.txt; then
+            echo "Unexpected sideload permission"; exit 1
+          fi
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile
+          root = Path("app/src/main/assets/licenses")
+          with zipfile.ZipFile("app/build/outputs/apk/release/app-release.apk") as z:
+              entries = z.namelist()
+              assert len(entries) == len(set(entries)), "Duplicate ZIP entries"
+              expected = {p.name for p in root.glob("*.txt")}
+              assert "Components.txt" in expected
+              for name in sorted(expected):
+                  key = "assets/licenses/" + name
+                  assert key in entries, "Missing " + key
+                  assert z.read(key) == (root / name).read_bytes(), "Changed " + key
+              forbidden = (b"com/google/android/gms", b"com/google/firebase", b"com/google/android/play/core")
+              for name in entries:
+                  if name.startswith("classes") and name.endswith(".dex"):
+                      data = z.read(name)
+                      for marker in forbidden:
+                          assert marker not in data, "Unexpected Google SDK: " + str(marker)
+              Path("signed-evidence/apk-entries.txt").write_text("\n".join(entries))
+              Path("signed-evidence/licenses.txt").write_text("\n".join(sorted(expected)))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-package-inventory-only
+          path: signed-evidence/
+          if-no-files-found: error
       - name: Verify native library alignment and package integrity
         run: |
           set -euo pipefail
