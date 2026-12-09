@@ -9,6 +9,7 @@ root="$(mktemp -d)"
 trap 'rm -rf "$root"' EXIT
 version="${2:-1.7.5}"
 case "$version" in
+  1.7.4) code=15; sha=6172e93fee0ba9fca65cc6b34005a22bc0b8fa140de9d065325d2bf46efe2fa0 ;;
   1.7.5) code=16; sha=9e1197d757ec7d5eb4275ccb97454fe5128d572d8563ee0bed719da76cef0a3a ;;
   1.7.6) code=17; sha=663b555d4ad42a2f9d06eca31bb9b35ab8f6cb40d1595dc330e92bcf57947375 ;;
   *) echo "Unsupported baseline: $version" >&2; exit 1 ;;
