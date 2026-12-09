@@ -67,4 +67,27 @@ class DiaryAnalyticsTest {
         val yesterday = local.window(local.parse("сон вчера"))
         assertEquals(23*3_600_000L,yesterday.current.last-yesterday.current.first+1)
     }
+
+    @Test fun numericPeriodsUseRequestedDuration() {
+        assertEquals(28, engine.parse("давление за 4 недели").days)
+        assertEquals(60, engine.parse("вес за 2 месяца").days)
+        assertEquals(730, engine.parse("сон за 2 года").days)
+        assertEquals(3650, engine.parse("вес за 9999 лет").days)
+        assertEquals(5, engine.parse("пульс за 5 суток").days)
+        assertEquals(28, engine.parse("а за 4 недели?", DiaryQuery(DiaryTopic.PULSE, 7)).days)
+    }
+
+    @Test fun dayBeforeYesterdayIsCalendarDay() {
+        val zone = java.time.ZoneId.of("Europe/Riga")
+        val date = java.time.LocalDate.of(2026, 12, 10)
+        val local = DiaryAnalytics(date.atStartOfDay(zone).toInstant().toEpochMilli() + 3600000, zone)
+        val q = local.parse("а позавчера?", DiaryQuery(DiaryTopic.PULSE, 7))
+        assertEquals(DiaryTopic.PULSE, q.topic)
+        assertEquals(2, q.calendarOffset)
+        val start = date.minusDays(2).atStartOfDay(zone).toInstant().toEpochMilli()
+        val end = date.minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1
+        assertEquals(start..end, local.window(q).current)
+        assertEquals("Позавчера", local.window(q).label)
+        assertNull(local.parse("а за 4 недели?", q).calendarOffset)
+    }
 }
