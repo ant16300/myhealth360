@@ -14,19 +14,30 @@ internal class DiaryAnalytics(private val now: Long = System.currentTimeMillis()
     private fun normalize(s: String) = s.lowercase(Locale.ROOT).replace('ё', 'е')
     fun parse(question: String, previous: DiaryQuery? = null): DiaryQuery {
         val q = normalize(question)
-        val explicitDays = Regex("""(\d{1,4})\s*(?:дней|дня|день|суток)""").find(q)?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(1,3650)
-            ?: when {
-                "сутки" in q -> 1
-                "две недели" in q || "2 недели" in q -> 14
-                "три недели" in q || "3 недели" in q -> 21
-                "недел" in q -> 7
-                "квартал" in q -> 90
-                "месяц" in q -> 30
-                "год" in q -> 365
-                else -> null
+        val numericPeriod = Regex("""(?<![а-яa-z0-9])(\d{1,4})\s*(дней|дня|день|суток|сутки|неделю|недели|недель|месяц(?:а|ев)?|год(?:а|ов)?|лет)(?![а-яa-z])""").find(q)
+        val explicitDays = numericPeriod?.let { match ->
+            val count = match.groupValues[1].toInt()
+            val unit = match.groupValues[2]
+            val multiplier = when {
+                unit.startsWith("недел") -> 7
+                unit.startsWith("месяц") -> 30
+                unit.startsWith("год") || unit == "лет" -> 365
+                else -> 1
             }
+            (count * multiplier).coerceIn(1,3650)
+        } ?: when {
+            "сутки" in q -> 1
+            "две недели" in q -> 14
+            "три недели" in q -> 21
+            "недел" in q -> 7
+            "квартал" in q -> 90
+            "месяц" in q -> 30
+            Regex("""(?<![а-яa-z])год(?![а-яa-z])""").containsMatchIn(q) -> 365
+            else -> null
+        }
         val offset = when {
-            "вчера" in q && "позавчера" !in q -> 1
+            "позавчера" in q -> 2
+            "вчера" in q -> 1
             "сегодня" in q -> 0
             explicitDays != null -> null
             else -> previous?.calendarOffset
@@ -40,7 +51,7 @@ internal class DiaryAnalytics(private val now: Long = System.currentTimeMillis()
             listOf("тали","обхват живота","окружност живота","объем живота").any(q::contains) -> DiaryTopic.WAIST
             listOf("сон","сна","спал","сплю","спала","высыпал").any(q::contains) -> DiaryTopic.SLEEP
             listOf("лекарств","препарат","таблет","прием").any(q::contains) -> DiaryTopic.MEDICINES
-            q.matches(Regex("""^(а\s+)?(за|покажи за|сравни за|и за)\s+.*""")) || q.matches(Regex("""^(а\s+)?(сегодня|вчера|за сегодня|за вчера|за неделю|за месяц)\??$""")) -> previous?.topic ?: DiaryTopic.UNKNOWN
+            q.matches(Regex("""^(а\s+)?(за|покажи за|сравни за|и за)\s+.*""")) || q.matches(Regex("""^(а\s+)?(сегодня|вчера|позавчера|за сегодня|за вчера|за позавчера|за неделю|за месяц)\??$""")) -> previous?.topic ?: DiaryTopic.UNKNOWN
             else -> DiaryTopic.UNKNOWN
         }
         return DiaryQuery(topic, days, offset)
@@ -58,14 +69,14 @@ internal class DiaryAnalytics(private val now: Long = System.currentTimeMillis()
     private fun valid(row: Measurement) = row.value1.isFinite() && (row.value2?.isFinite() != false)
     fun window(query: DiaryQuery): DiaryWindow {
         val offset = query.calendarOffset
-        if (offset == 0 || offset == 1) {
+        if (offset != null && offset in 0..2) {
             val date = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().minusDays(offset.toLong())
             fun start(d: java.time.LocalDate) = d.atStartOfDay(zone).toInstant().toEpochMilli()
             val lower = start(date)
             val upper = minOf(now, start(date.plusDays(1)) - 1)
             val previous = start(date.minusDays(1))..(lower - 1)
-            return DiaryWindow(lower..upper, previous, if (offset == 0) "Сегодня" else "Вчера",
-                if (offset == 0) "Вчера" else "Позавчера")
+            return DiaryWindow(lower..upper, previous, listOf("Сегодня", "Вчера", "Позавчера")[offset],
+                listOf("Вчера", "Позавчера", "Предыдущий календарный день")[offset])
         }
         val days = query.days.coerceIn(1,3650)
         val span = days * day
