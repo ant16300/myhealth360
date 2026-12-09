@@ -12,6 +12,10 @@ set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
 set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
 set(GGML_CPU_ALL_VARIANTS OFF CACHE BOOL "" FORCE)
 set(GGML_BACKEND_DL OFF CACHE BOOL "" FORCE)
+# Instrumentation runs the CPU model in a debug APK. Keep native arithmetic
+# optimized there as in release while retaining debug symbols and assertions.
+# Otherwise the emulator measures unoptimized inference rather than runtime behavior.
+add_compile_options($<$<CONFIG:Debug>:-O3>)
 include(FetchContent)
 FetchContent_Declare(llama_cpp
     GIT_REPOSITORY https://github.com/ggml-org/llama.cpp.git
