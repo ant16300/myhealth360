@@ -19,7 +19,8 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-36'
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew --no-daemon -I ci/license-evidence.init.gradle :app:collectReleaseLicenseInputs
+      - name: Resolve runtime dependencies and collect metadata
+        run: ./gradlew --no-daemon --stacktrace :app:assembleDebug -I ci/license-evidence.init.gradle :app:collectReleaseLicenseInputs
       - run: python3 ci/collect-license-evidence.py
       - uses: actions/upload-artifact@v4
         with:

@@ -5,10 +5,12 @@ gradle.projectsEvaluated {
         doLast {
             def output = new File(gradle.rootProject.projectDir, 'license-inputs.tsv')
             def cfg = app.configurations.getByName('releaseRuntimeClasspath')
-            def artifacts = cfg.resolvedConfiguration.resolvedArtifacts.sort { it.moduleVersion.id.toString() + ':' + it.name }
+            // Modern variant-aware API, including explicit resolution failures.
+            def view = cfg.incoming.artifactView { lenient(false) }
+            def artifacts = view.artifacts.artifacts.sort { it.id.componentIdentifier.displayName + ':' + it.file.name }
             output.withWriter('UTF-8') { writer ->
                 artifacts.each { artifact ->
-                    writer.writeLine(artifact.moduleVersion.id.toString() + '\t' + artifact.file.absolutePath)
+                    writer.writeLine(artifact.id.componentIdentifier.displayName + '\t' + artifact.file.absolutePath)
                 }
             }
         }
