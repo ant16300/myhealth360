@@ -3,7 +3,7 @@ run-name: Моё здоровье — сборка Android
 on:
   workflow_dispatch:
   push:
-    branches: [prep/health-2.0-protobuf-notices]
+    branches: [main, prep/health-native-project, prep/health-2.0]
 permissions:
   contents: read
 concurrency:
