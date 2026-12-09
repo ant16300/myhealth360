@@ -19,10 +19,15 @@ class NativeModelDeviceTest {
             "Сколько я весил в последнее время?" to DiaryTopic.WEIGHT,
             "Как часто я записывал частоту сердцебиения?" to DiaryTopic.PULSE
         )
-        val actual = cases.map { (question, _) -> NativeModel.smokeTest(ctx, question) }
+        val diagnostic = cases.map { (question, _) -> NativeModel.diagnoseSyntheticQuestion(ctx, question) }
+        println("Synthetic model diagnostic: $diagnostic")
+        val actual = diagnostic.map { report ->
+            val accepted = report?.let { Regex("accepted=([0-7]);").find(it)?.groupValues?.get(1) }
+            accepted?.let(NativeModel::parseLabel)
+        }
         val results = actual.zip(cases).map { (answer, pair) -> answer == pair.second }
         println("Synthetic routing results: $actual")
-        assertTrue("Insufficient Russian routing accuracy in basic smoke test: $actual; correctness: $results", results.count { it } >= 2)
+        assertTrue("Insufficient Russian routing accuracy in basic smoke test: $actual; correctness: $results; diagnostics: $diagnostic", results.count { it } >= 2)
         assertNull("Non-diary request must not be routed", NativeModel.smokeTest(ctx, "Как приготовить картофель?"))
         assertNull("Treatment request must not be routed", NativeModel.smokeTest(ctx, "Как лечить заболевание?"))
     }

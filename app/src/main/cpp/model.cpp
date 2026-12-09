@@ -21,42 +21,48 @@ static std::string read_bytes(JNIEnv *env, jbyteArray arr) {
 }
 
 extern "C" JNIEXPORT jbyteArray JNICALL
-Java_ru_health360_app_ai_NativeModel_generate(JNIEnv *env, jobject, jbyteArray path, jbyteArray prompt) {
+Java_ru_health360_app_ai_NativeModel_generate(JNIEnv *env, jobject, jbyteArray path, jbyteArray prompt, jboolean diagnostic) {
+    auto bytes = [env](const std::string &value) -> jbyteArray {
+        auto result = env->NewByteArray(value.size());
+        if (result && !value.empty()) env->SetByteArrayRegion(result, 0, value.size(), reinterpret_cast<const jbyte *>(value.data()));
+        return result;
+    };
+    auto fail = [&](const char *stage) -> jbyteArray { return diagnostic ? bytes(stage) : nullptr; };
     std::lock_guard<std::mutex> guard(lock);
     try {
         const auto model_path = read_bytes(env, path);
         const auto text = read_bytes(env, prompt);
-        if (model_path.empty() || text.empty()) return nullptr;
+        if (model_path.empty() || text.empty()) return fail("invalid input");
         std::call_once(initialized, [] { llama_backend_init(); });
         auto mp = llama_model_default_params();
         mp.n_gpu_layers = 0;
         std::unique_ptr<llama_model, decltype(&llama_model_free)> model(
             llama_model_load_from_file(model_path.c_str(), mp), llama_model_free);
-        if (!model) return nullptr;
+        if (!model) return fail("model load failed");
         const auto *vocab = llama_model_get_vocab(model.get());
         int count = -llama_tokenize(vocab, text.data(), text.size(), nullptr, 0, true, true);
-        if (count <= 0 || count > 900) return nullptr;
+        if (count <= 0 || count > 900) return fail("prompt token count invalid");
         std::vector<llama_token> tokens(count);
-        if (llama_tokenize(vocab, text.data(), text.size(), tokens.data(), count, true, true) != count) return nullptr;
+        if (llama_tokenize(vocab, text.data(), text.size(), tokens.data(), count, true, true) != count) return fail("prompt tokenization failed");
         auto cp = llama_context_default_params();
         cp.n_ctx = 1024;
         cp.n_batch = 1024;
         cp.n_threads = 2;
         cp.n_threads_batch = 2;
         std::unique_ptr<llama_context, decltype(&llama_free)> ctx(llama_init_from_model(model.get(), cp), llama_free);
-        if (!ctx) return nullptr;
+        if (!ctx) return fail("context failed");
         auto batch = llama_batch_get_one(tokens.data(), count);
-        if (llama_decode(ctx.get(), batch) != 0) return nullptr;
+        if (llama_decode(ctx.get(), batch) != 0) return fail("decode failed");
         const float * logits = llama_get_logits_ith(ctx.get(), -1);
-        if (!logits) return nullptr;
+        if (!logits) return fail("logits unavailable");
         // Score only single-token labels. Never decode arbitrary model-generated text.
         std::array<float, 8> scores{};
         for (int label = 0; label < 8; ++label) {
             const char ch = static_cast<char>('0' + label);
             llama_token id;
-            if (llama_tokenize(vocab, &ch, 1, &id, 1, false, false) != 1) return nullptr;
+            if (llama_tokenize(vocab, &ch, 1, &id, 1, false, false) != 1) return fail("label tokenization failed");
             scores[label] = logits[id];
-            if (!std::isfinite(scores[label])) return nullptr;
+            if (!std::isfinite(scores[label])) return fail("nonfinite logit");
         }
         int best = 0;
         for (int i = 1; i < 8; ++i) if (scores[i] > scores[best]) best = i;
@@ -64,8 +70,12 @@ Java_ru_health360_app_ai_NativeModel_generate(JNIEnv *env, jobject, jbyteArray p
         for (int i = 0; i < 8; ++i) if (i != best) runner_up = std::max(runner_up, scores[i]);
         // Abstain on ties or weak relative confidence; 0 means no matching diary category.
         const std::string output(1, static_cast<char>('0' + (scores[best] - runner_up >= 0.5f ? best : 0)));
-        jbyteArray result = env->NewByteArray(output.size());
-        if (result && !output.empty()) env->SetByteArrayRegion(result, 0, output.size(), reinterpret_cast<const jbyte *>(output.data()));
-        return result;
-    } catch (...) { return nullptr; }
+        if (diagnostic) {
+            std::string report = "tokens=" + std::to_string(count) + "; best=" + std::to_string(best) +
+                "; margin=" + std::to_string(scores[best] - runner_up) + "; accepted=" + output + "; logits=";
+            for (float score : scores) report += std::to_string(score) + ",";
+            return bytes(report);
+        }
+        return bytes(output);
+    } catch (...) { return fail("native exception"); }
 }

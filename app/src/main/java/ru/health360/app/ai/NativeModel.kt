@@ -48,8 +48,10 @@ internal object NativeModel {
     }
     internal suspend fun smokeTest(context: Context, question: String): DiaryTopic? = route(context, question)
     suspend fun remove(context: Context) = withContext(Dispatchers.IO) { file(context).delete() }
-    private external fun generate(path: ByteArray, prompt: ByteArray): ByteArray?
-    suspend fun route(context: Context, question: String): DiaryTopic? = withContext(Dispatchers.IO) {
+    private external fun generate(path: ByteArray, prompt: ByteArray, diagnostic: Boolean): ByteArray?
+    suspend fun route(context: Context, question: String): DiaryTopic? = infer(context, question, false)?.let(::parseLabel)
+    internal suspend fun diagnoseSyntheticQuestion(context: Context, question: String): String? = infer(context, question, true)
+    private suspend fun infer(context: Context, question: String, diagnostic: Boolean): String? = withContext(Dispatchers.IO) {
         if (!supported(context) || !installed(context)) return@withContext null
         val safe = question.take(400).replace("<", " ").replace(">", " ").replace("\n", " ")
         val prompt = buildString {
@@ -60,9 +62,9 @@ internal object NativeModel {
             }
             append("<|im_start|>user\n").append(safe).append("<|im_end|>\n<|im_start|>assistant\n")
         }
-        val output = generate(file(context).absolutePath.toByteArray(Charsets.UTF_8), prompt.toByteArray(Charsets.UTF_8))
+        val output = generate(file(context).absolutePath.toByteArray(Charsets.UTF_8), prompt.toByteArray(Charsets.UTF_8), diagnostic)
             ?.toString(Charsets.UTF_8) ?: return@withContext null
-        parseLabel(output)
+        output
     }
     fun parseLabel(output: String): DiaryTopic? = when (output.trim()) {
         "1" -> DiaryTopic.PRESSURE
