@@ -19,8 +19,12 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-36'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Resolve runtime dependencies and collect metadata
-        run: ./gradlew --no-daemon --stacktrace :app:assembleDebug -I ci/license-evidence.init.gradle :app:collectReleaseLicenseInputs
+        with:
+          cache-disabled: true
+      - name: Build unsigned release using a fresh dependency cache
+        run: ./gradlew --no-daemon --stacktrace --refresh-dependencies :app:assembleRelease
+      - name: Collect exact release artifact metadata without network
+        run: ./gradlew --no-daemon --offline --stacktrace -I ci/license-evidence.init.gradle :app:collectReleaseLicenseInputs
       - run: python3 ci/collect-license-evidence.py
       - uses: actions/upload-artifact@v4
         with:

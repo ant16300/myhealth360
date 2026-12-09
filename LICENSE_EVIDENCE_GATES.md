@@ -1,0 +1,2 @@
+# License evidence
+Runs 48424941932 and 48425223370 failed in Gradle's internal ModuleVersionResolveException rendering (null path), before extraction. No complete legal inventory yet. Retry uses a fresh dependency cache, an ordinary unsigned release build first, then offline variant-aware artifact collection. No dependency versions changed and no release published. If resolution still fails, inspect the underlying dependency error before retrying; do not mark audit passed from a cached inventory alone.
