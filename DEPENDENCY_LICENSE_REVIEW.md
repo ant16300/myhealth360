@@ -42,3 +42,9 @@ https://github.com/jspecify/jspecify
 - https://www.zetetic.net/sqlcipher/community/
 
 Проверки чистой установки зашифрованного кандидата на AOSP API 26, 34, 36 (run 48419873927) успешны. Это техническая совместимость, а не правовое заключение. Внутренний лимит APK по решению автора — 200 МБ; веса моделей отдельно.
+
+### LibTomCrypt: точный источник лицензии
+
+Документация SQLCipher Android описывает LibTomCrypt как криптографический провайдер по умолчанию. В дереве исходников Android v4.21.0 зафиксированы подмодули `sqlcipher/libtomcrypt` @ `476a9579ae94f32b9ea9e2747bfb04b302370259` и `sqlcipher/sqlcipher` @ `367f8d64f4252a7c1dd478a56ebe4b31c66b1867`. Проверен файл LICENSE LibTomCrypt, Git blob `c4afbc6b5bc12b27358707f95de1407474ec67bd`; оригинал сохранён в `license-review/LibTomCrypt.txt`. Исходник предоставляет выбор условий, включая public domain. До выпуска подтвердить фактический провайдер именно в AAR посредством `PRAGMA cipher_provider` и `PRAGMA cipher_provider_version` на устройстве, затем добавить применимый текст в офлайн-экран. Нельзя считать проверку исходников доказательством состава бинарного пакета.
+
+Источник: https://github.com/sqlcipher/libtomcrypt/blob/476a9579ae94f32b9ea9e2747bfb04b302370259/LICENSE
