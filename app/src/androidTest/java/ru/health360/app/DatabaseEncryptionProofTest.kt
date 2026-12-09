@@ -43,8 +43,10 @@ class DatabaseEncryptionProofTest {
                     assertFalse(cursor.moveToNext())
                 }
             }
+            val wrongKeyCopy = File(folder, "wrong-key-copy.db")
+            encrypted.copyTo(wrongKeyCopy)
             val wrongKeyRejected = runCatching {
-                SQLiteDatabase.openOrCreateDatabase(encrypted, "incorrect-test-password", null, null, null).use { db ->
+                SQLiteDatabase.openOrCreateDatabase(wrongKeyCopy, "incorrect-test-password", null, null, null).use { db ->
                     db.rawQuery("SELECT count(*) FROM measurements", emptyArray<String>()).use { it.moveToFirst() }
                 }
             }.isFailure

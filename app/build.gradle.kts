@@ -53,6 +53,8 @@ dependencies {
     implementation(composeBom)
     androidTestImplementation(composeBom)
     androidTestImplementation("net.zetetic:sqlcipher-android:4.21.0@aar")
+    // Keep app-under-test and instrumentation classpaths aligned; release is unchanged.
+    debugImplementation("androidx.sqlite:sqlite:2.7.0")
     androidTestImplementation("androidx.sqlite:sqlite:2.7.0")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
