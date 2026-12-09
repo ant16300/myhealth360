@@ -1,6 +1,8 @@
 #include <jni.h>
 #include "llama.h"
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -43,21 +45,25 @@ Java_ru_health360_app_ai_NativeModel_generate(JNIEnv *env, jobject, jbyteArray p
         cp.n_threads_batch = 2;
         std::unique_ptr<llama_context, decltype(&llama_free)> ctx(llama_init_from_model(model.get(), cp), llama_free);
         if (!ctx) return nullptr;
-        std::unique_ptr<llama_sampler, decltype(&llama_sampler_free)> sampler(llama_sampler_init_greedy(), llama_sampler_free);
-        if (!sampler) return nullptr;
         auto batch = llama_batch_get_one(tokens.data(), count);
-        std::string output;
-        llama_token next;
-        for (int i = 0; i < 4; ++i) {
-            if (llama_decode(ctx.get(), batch) != 0) return nullptr;
-            next = llama_sampler_sample(sampler.get(), ctx.get(), -1);
-            if (llama_vocab_is_eog(vocab, next)) break;
-            char buf[256];
-            int n = llama_token_to_piece(vocab, next, buf, sizeof(buf), 0, true);
-            if (n < 0 || output.size() + n > 256) return nullptr;
-            output.append(buf, n);
-            batch = llama_batch_get_one(&next, 1);
+        if (llama_decode(ctx.get(), batch) != 0) return nullptr;
+        const float * logits = llama_get_logits_ith(ctx.get(), -1);
+        if (!logits) return nullptr;
+        // Score only single-token labels. Never decode arbitrary model-generated text.
+        std::array<float, 8> scores{};
+        for (int label = 0; label < 8; ++label) {
+            const char ch = static_cast<char>('0' + label);
+            llama_token id;
+            if (llama_tokenize(vocab, &ch, 1, &id, 1, false, false) != 1) return nullptr;
+            scores[label] = logits[id];
+            if (!std::isfinite(scores[label])) return nullptr;
         }
+        int best = 0;
+        for (int i = 1; i < 8; ++i) if (scores[i] > scores[best]) best = i;
+        float runner_up = -INFINITY;
+        for (int i = 0; i < 8; ++i) if (i != best) runner_up = std::max(runner_up, scores[i]);
+        // Abstain on ties or weak relative confidence; 0 means no matching diary category.
+        const std::string output(1, static_cast<char>('0' + (scores[best] - runner_up >= 0.5f ? best : 0)));
         jbyteArray result = env->NewByteArray(output.size());
         if (result && !output.empty()) env->SetByteArrayRegion(result, 0, output.size(), reinterpret_cast<const jbyte *>(output.data()));
         return result;
