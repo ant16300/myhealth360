@@ -52,12 +52,26 @@ internal object NativeModel {
     suspend fun route(context: Context, question: String): DiaryTopic? = withContext(Dispatchers.IO) {
         if (!supported(context) || !installed(context)) return@withContext null
         val safe = question.take(400).replace("<", " ").replace(">", " ").replace("\n", " ")
-        val prompt = "<|im_start|>system\nClassify a Russian diary search. Output ONLY one label: PRESSURE, PULSE, WEIGHT, SLEEP, WAIST, MEDICINES, ALL, UNKNOWN. Medical advice, diagnosis, treatment and unrelated requests are UNKNOWN. Never answer the question itself.<|im_end|>\n<|im_start|>user\n$safe<|im_end|>\n<|im_start|>assistant\n"
+        val prompt = buildString {
+            append("<|im_start|>system\nТы классификатор запросов к личному дневнику здоровья. Выведи ровно одну цифру. Категории: 0 — другое, медицинский совет, диагноз или лечение; 1 — артериальное давление; 2 — пульс, сердцебиение, ЧСС; 3 — вес, масса тела; 4 — сон; 5 — талия; 6 — список лекарств и журнал приёма; 7 — общая сводка дневника. Только цифра, без пояснений.<|im_end|>\n")
+            val examples = listOf("Покажи историю АД" to "1", "Как менялась ЧСС?" to "2", "Моя масса тела за неделю" to "3", "Сколько часов я спал?" to "4", "Как менялась окружность живота?" to "5", "Какие таблетки записаны в дневнике?" to "6", "Сводка всех моих записей" to "7", "Какую дозу лекарства мне принять?" to "0", "Какая сегодня погода?" to "0")
+            for ((q, a) in examples) {
+                append("<|im_start|>user\n").append(q).append("<|im_end|>\n<|im_start|>assistant\n").append(a).append("<|im_end|>\n")
+            }
+            append("<|im_start|>user\n").append(safe).append("<|im_end|>\n<|im_start|>assistant\n")
+        }
         val output = generate(file(context).absolutePath.toByteArray(Charsets.UTF_8), prompt.toByteArray(Charsets.UTF_8))
             ?.toString(Charsets.UTF_8) ?: return@withContext null
         parseLabel(output)
     }
-    fun parseLabel(output: String): DiaryTopic? = DiaryTopic.entries.firstOrNull {
-        it != DiaryTopic.UNKNOWN && it.name == output.trim()
+    fun parseLabel(output: String): DiaryTopic? = when (output.trim()) {
+        "1" -> DiaryTopic.PRESSURE
+        "2" -> DiaryTopic.PULSE
+        "3" -> DiaryTopic.WEIGHT
+        "4" -> DiaryTopic.SLEEP
+        "5" -> DiaryTopic.WAIST
+        "6" -> DiaryTopic.MEDICINES
+        "7" -> DiaryTopic.ALL
+        else -> null
     }
 }

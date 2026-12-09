@@ -19,7 +19,9 @@ class NativeModelDeviceTest {
             "Сколько я весил в последнее время?" to DiaryTopic.WEIGHT,
             "Как часто я записывал частоту сердцебиения?" to DiaryTopic.PULSE
         )
-        val results = cases.map { (question, expected) -> NativeModel.smokeTest(ctx, question) == expected }
+        val actual = cases.map { (question, _) -> NativeModel.smokeTest(ctx, question) }
+        val results = actual.zip(cases).map { (answer, pair) -> answer == pair.second }
+        println("Synthetic routing results: $actual")
         assertTrue("Insufficient Russian routing accuracy in basic smoke test: $results", results.count { it } >= 2)
         assertNull("Non-diary request must not be routed", NativeModel.smokeTest(ctx, "Как приготовить картофель?"))
     }

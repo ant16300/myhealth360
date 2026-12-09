@@ -48,7 +48,7 @@ Java_ru_health360_app_ai_NativeModel_generate(JNIEnv *env, jobject, jbyteArray p
         auto batch = llama_batch_get_one(tokens.data(), count);
         std::string output;
         llama_token next;
-        for (int i = 0; i < 12; ++i) {
+        for (int i = 0; i < 4; ++i) {
             if (llama_decode(ctx.get(), batch) != 0) return nullptr;
             next = llama_sampler_sample(sampler.get(), ctx.get(), -1);
             if (llama_vocab_is_eog(vocab, next)) break;
