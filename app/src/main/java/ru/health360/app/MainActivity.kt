@@ -114,8 +114,34 @@ class MainActivity : ComponentActivity() {
     LaunchedEffect(Unit) { StreamArchive.removeAbandonedStaging(context) }
     LaunchedEffect(updateEnabled) { if (updateEnabled) checkRelease(false) }
     LaunchedEffect(reminders) { ReminderScheduler.scheduleAll(context, reminders) }
-    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    LaunchedEffect(Unit) { if (android.os.Build.VERSION.SDK_INT >= 33) notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
+    val notificationManager = remember(context) { androidx.core.app.NotificationManagerCompat.from(context) }
+    var notificationsEnabled by remember { mutableStateOf(notificationManager.areNotificationsEnabled()) }
+    val notificationPrefs = remember { context.getSharedPreferences("notification_options", android.content.Context.MODE_PRIVATE) }
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        notificationsEnabled = notificationManager.areNotificationsEnabled()
+    }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, notificationManager) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                notificationsEnabled = notificationManager.areNotificationsEnabled()
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    val requestNotifications: () -> Unit = {
+        val needsPermission = android.os.Build.VERSION.SDK_INT >= 33 &&
+            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (needsPermission && !notificationPrefs.getBoolean("asked", false)) {
+            notificationPrefs.edit().putBoolean("asked", true).apply()
+            notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            runCatching {
+                context.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
+            }.onFailure { Toast.makeText(context, "Разрешите уведомления в настройках Android", Toast.LENGTH_LONG).show() }
+        }
+    }
     var backupPassword by remember { mutableStateOf("") }
     var includeArchive by remember { mutableStateOf(true) }
     var passwordMode by remember { mutableStateOf<String?>(null) }
@@ -288,7 +314,7 @@ class MainActivity : ComponentActivity() {
                 0 -> HomeScreen(measurements, medicines.count { it.active }, reminders, onOpenDiary = { tab = 1 }, onOpenReminders = { tab = 3 })
                 1 -> MeasurementsScreen(measurements, onAdd = { records -> scope.launch { dao.saveMeasurements(records) } }, onDelete = { item -> scope.launch { dao.deleteMeasurement(item) } })
                 2 -> MedicinesScreen(medicines, intakes, onSave = { scope.launch { dao.saveMedicine(it) } }, onDelete = { scope.launch { dao.deleteMedicine(it) } }, onToggle = { scope.launch { dao.saveMedicine(it.copy(active = !it.active)) } }, onTake = { med -> scope.launch { dao.addIntake(MedicationIntake(medicineId = med.id, medicineName = med.name, dose = med.dose)) } })
-                3 -> RemindersScreen(reminders, onSave = { scope.launch { dao.saveReminder(it) } }, onDelete = { id -> scope.launch { dao.deleteReminder(id); ReminderScheduler.cancel(context, id) } }, onToggle = { scope.launch { dao.saveReminder(it.copy(enabled = !it.enabled)) } })
+                3 -> RemindersScreen(reminders, notificationsEnabled = notificationsEnabled, onRequestNotifications = requestNotifications, onSave = { scope.launch { dao.saveReminder(it) } }, onDelete = { id -> scope.launch { dao.deleteReminder(id); ReminderScheduler.cancel(context, id) } }, onToggle = { scope.launch { dao.saveReminder(it.copy(enabled = !it.enabled)) } })
                 4 -> AnalyticsScreen(measurements, intakes, dao, onExport = { if (!backupBusy) passwordMode = "export" }, onImport = { if (!backupBusy) importBackup.launch(arrayOf("*/*")) }, onPdf = { days -> if (!reportBusy) { reportDays = days; reportOptions = true } }, onCsv = { exportCsv.launch("health360-measurements.csv") })
                 5 -> ArchiveScreen(documents, busy = documentBusy || backupBusy, onAdd = { addDocument.launch(arrayOf("application/pdf", "image/*")) }, onOpen = { uri -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(uri), "*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }.onFailure { Toast.makeText(context, "Не найдено приложение для открытия файла", Toast.LENGTH_LONG).show() } }, onDelete = { id -> scope.launch { val old = dao.exportDocuments().firstOrNull { it.id == id }; dao.deleteDocument(id); old?.let { ArchiveBackup.deleteOwned(context, it.uri) } } })
                 6 -> LabPhotoScreen(dao)
@@ -600,11 +626,15 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
     AlertDialog(onDismissRequest = onDismiss, title = { Text(if (initial == null) "Новый препарат" else "Изменить препарат") }, text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) { OutlinedTextField(name, { name = it }, label = { Text("Название") }); OutlinedTextField(dose, { dose = it }, label = { Text("Дозировка") }); OutlinedTextField(schedule, { schedule = it }, label = { Text("Время приёма, например 08:00, 20:00") }); OutlinedTextField(instructions, { instructions = it }, label = { Text("Комментарий / схема") }) } }, confirmButton = { TextButton(onClick = { if (name.isNotBlank()) onSave(Medicine(id = initial?.id ?: 0, active = initial?.active ?: true, name = name.trim(), dose = dose.trim(), instructions = instructions.trim(), schedule = schedule.trim())) }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
 }
 
-@Composable private fun RemindersScreen(items: List<Reminder>, onSave: (Reminder) -> Unit, onDelete: (Long) -> Unit, onToggle: (Reminder) -> Unit) {
+@Composable private fun RemindersScreen(items: List<Reminder>, notificationsEnabled: Boolean, onRequestNotifications: () -> Unit, onSave: (Reminder) -> Unit, onDelete: (Long) -> Unit, onToggle: (Reminder) -> Unit) {
     var show by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Reminder?>(null) }
     var deleting by remember { mutableStateOf<Reminder?>(null) }
     ScreenTitle("Напоминания", "Свои названия, время, дни недели или число месяца")
+    if (!notificationsEnabled) {
+        Text("Уведомления отключены в Android. Напоминания можно создавать и редактировать, но для получения уведомлений разрешите их.", color = Muted, fontSize = 12.sp)
+        OutlinedButton(onClick = onRequestNotifications, modifier = Modifier.fillMaxWidth()) { Text("Включить уведомления") }
+    }
     Button(onClick = { show = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Создать напоминание") }
     LazyColumn { items(items, key = { it.id }) { r -> Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = Panel)) { Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(r.title, fontWeight = FontWeight.Bold); Text(String.format(Locale.getDefault(), "%02d:%02d", r.hour, r.minute), color = Mint); Text(r.details, color = Muted, fontSize = 12.sp); Text(if (r.monthDay > 0) "Ежемесячно: ${r.monthDay}-го числа" else daysLabel(r.weekdaysMask), color = Muted, fontSize = 11.sp) }; Switch(r.enabled, { onToggle(r) }); IconButton(onClick = { editing = r }) { Icon(Icons.Default.Edit, "Изменить напоминание") }; IconButton(onClick = { deleting = r }) { Icon(Icons.Default.Delete, "Удалить") } } } } }
     if (show || editing != null) ReminderDialog(initial = editing, onDismiss = { show = false; editing = null }, onSave = { onSave(it); show = false; editing = null })
