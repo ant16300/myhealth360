@@ -50,6 +50,7 @@ import ru.health360.app.ai.LabPhotoScreen
 import ru.health360.app.health.HealthConnectCard
 import com.google.gson.Gson
 import ru.health360.app.data.BackupCodec
+import ru.health360.app.updates.UpdateChecker
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import ru.health360.app.reminders.ReminderScheduler
 import java.text.SimpleDateFormat
@@ -87,6 +88,29 @@ class MainActivity : ComponentActivity() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val packageInfo = remember { context.packageManager.getPackageInfo(context.packageName, 0) }
     var pendingImportBackup by remember { mutableStateOf<BackupPayload?>(null) }
+    val updatePrefs = remember { context.getSharedPreferences("release_check", android.content.Context.MODE_PRIVATE) }
+    var updateEnabled by remember { mutableStateOf(updatePrefs.getBoolean("enabled", true)) }
+    val currentVersion = packageInfo.versionName.orEmpty()
+    var updateTag by remember { mutableStateOf(updatePrefs.getString("latest", null)?.takeIf { UpdateChecker.isNewer(it, currentVersion) }) }
+    var updateStatus by remember { mutableStateOf("") }
+    var checkingUpdate by remember { mutableStateOf(false) }
+    suspend fun checkRelease(manual: Boolean) {
+        if (checkingUpdate) return
+        val now = System.currentTimeMillis()
+        if (!manual && !UpdateChecker.due(now, updatePrefs.getLong("last_check", 0))) return
+        checkingUpdate = true
+        // Rate-limit automatic checks even when the network is unavailable.
+        updatePrefs.edit().putLong("last_check", now).apply()
+        try {
+            val tag = UpdateChecker.latest()
+            updatePrefs.edit().putString("latest", tag).apply()
+            updateTag = tag.takeIf { UpdateChecker.isNewer(it, currentVersion) }
+            updateStatus = if (updateTag != null) "Доступна версия $tag" else "Новой стабильной версии нет"
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { updateStatus = "Не удалось проверить обновления. Попробуйте позже." }
+        finally { checkingUpdate = false }
+    }
+    LaunchedEffect(updateEnabled) { if (updateEnabled) checkRelease(false) }
     LaunchedEffect(reminders) { ReminderScheduler.scheduleAll(context, reminders) }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(Unit) { if (android.os.Build.VERSION.SDK_INT >= 33) notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
@@ -267,6 +291,14 @@ class MainActivity : ComponentActivity() {
                 Column(Modifier.weight(1f).padding(start = 11.dp)) { Text("МОЁ ЗДОРОВЬЕ", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp); Text("Личный журнал здоровья", color = Muted, fontSize = 11.sp); Text("Версия ${packageInfo.versionName ?: "—"}", color = Muted, fontSize = 9.sp) }
                 Surface(color = Mint.copy(alpha = 0.12f), shape = RoundedCornerShape(50)) { Text("●  ЛОКАЛЬНО", color = Mint, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) }
             }
+            if (updateTag != null && updateEnabled) {
+                val tag = updateTag!!
+                val handler = androidx.compose.ui.platform.LocalUriHandler.current
+                TextButton(onClick = { runCatching { handler.openUri(UpdateChecker.releaseUrl(tag)) }
+                    .onFailure { Toast.makeText(context, "Не удалось открыть страницу обновления", Toast.LENGTH_LONG).show() } }) {
+                    Text("Доступна версия $tag · открыть страницу", color = Mint, fontSize = 12.sp)
+                }
+            }
             when (tab) {
                 0 -> HomeScreen(measurements, medicines.count { it.active }, reminders, onOpenDiary = { tab = 1 }, onOpenReminders = { tab = 3 })
                 1 -> MeasurementsScreen(measurements, onAdd = { records -> scope.launch { records.forEach { dao.addMeasurement(it) } } }, onDelete = { item -> scope.launch { dao.deleteMeasurement(item) } })
@@ -276,7 +308,7 @@ class MainActivity : ComponentActivity() {
                 5 -> ArchiveScreen(documents, onAdd = { addDocument.launch(arrayOf("application/pdf", "image/*")) }, onOpen = { uri -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(uri), "*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }.onFailure { Toast.makeText(context, "Не найдено приложение для открытия файла", Toast.LENGTH_LONG).show() } }, onDelete = { id -> scope.launch { val old = dao.exportDocuments().firstOrNull { it.id == id }; dao.deleteDocument(id); old?.let { ArchiveBackup.deleteOwned(context, it.uri) } } })
                 6 -> LabPhotoScreen(dao)
                 7 -> LocalHealthAssistantScreen(measurements, medicines, reminders, intakes)
-                else -> AboutAppScreen(version = packageInfo.versionName ?: "—")
+                else -> AboutAppScreen(version = packageInfo.versionName ?: "—", updateEnabled = updateEnabled, onUpdateEnabled = { updateEnabled = it; updatePrefs.edit().putBoolean("enabled", it).apply() }, updateStatus = updateStatus, checking = checkingUpdate, updateTag = updateTag, onCheck = { scope.launch { checkRelease(true) } })
             }
         }
     }
@@ -654,7 +686,7 @@ data class BackupPayload(
 )
 
 
-@Composable private fun AboutAppScreen(version: String) {
+@Composable private fun AboutAppScreen(version: String, updateEnabled: Boolean, onUpdateEnabled: (Boolean) -> Unit, updateStatus: String, checking: Boolean, updateTag: String?, onCheck: () -> Unit) {
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val context = androidx.compose.ui.platform.LocalContext.current
     LazyColumn(
@@ -676,6 +708,21 @@ data class BackupPayload(
                         Spacer(Modifier.width(8.dp))
                         Text("antonili882@gmail.com")
                     }
+                }
+            }
+        }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text("Обновления", color = Mint, fontWeight = FontWeight.SemiBold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Автоматически проверять при открытии приложения (не чаще раза в сутки)", Modifier.weight(1f), fontSize = 13.sp)
+                        Switch(checked = updateEnabled, onCheckedChange = onUpdateEnabled)
+                    }
+                    OutlinedButton(onClick = onCheck, enabled = !checking, modifier = Modifier.fillMaxWidth()) { Text(if (checking) "Проверка…" else "Проверить обновления") }
+                    if (updateStatus.isNotBlank()) Text(updateStatus, color = Muted, fontSize = 12.sp)
+                    if (updateTag != null) TextButton(onClick = { runCatching { uriHandler.openUri(UpdateChecker.releaseUrl(updateTag)) } }) { Text("Открыть стабильный релиз $updateTag") }
+                    Text("Проверяется только номер версии на GitHub. Медицинские данные не передаются. Установка — только по вашему решению из доверенного источника.", color = Muted, fontSize = 11.sp)
                 }
             }
         }

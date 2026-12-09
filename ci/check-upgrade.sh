@@ -53,3 +53,7 @@ phase() {
 phase seed
 adb install -r --no-incremental "$root/candidate-test.apk"
 phase check
+
+# Verify the new full-archive backup on the candidate only.
+adb shell am instrument -w -e class ru.health360.app.ArchiveRestoreTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/archive.log"
+grep -F 'OK (1 test)' "$root/archive.log"
