@@ -3,7 +3,7 @@ run-name: Моё здоровье — сборка Android
 on:
   workflow_dispatch:
   push:
-    branches: [main, prep/health-native-project, prep/health-2.0, prep/health-2.0-ai, prep/health-2.0-ai-15b-import]
+    branches: [main, prep/health-native-project, prep/health-2.0, prep/health-2.0-ai, prep/health-2.0-ai-bounded]
 permissions:
   contents: read
 concurrency:
@@ -162,7 +162,7 @@ jobs:
           if-no-files-found: ignore
 
   local-model:
-    if: github.ref == 'refs/heads/prep/health-2.0-ai-15b-import' && github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/prep/health-2.0-ai-bounded' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
