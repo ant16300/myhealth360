@@ -65,19 +65,86 @@ private val Sky = Color(0xFF8CBFFF)
 private val Muted = Color(0xFFA0B6B8)
 
 class MainActivity : ComponentActivity() {
+    private val privacyPrefs by lazy { getSharedPreferences("privacy_options", MODE_PRIVATE) }
+    private var lockEnabled by mutableStateOf(false)
+    private var locked by mutableStateOf(false)
+    private var captureBlocked by mutableStateOf(true)
+    private var credentialBusy by mutableStateOf(false)
+    private var credentialAction: String? = null
+    private var backgroundAt: Long? = null
+    private val keyguard by lazy { getSystemService(android.app.KeyguardManager::class.java) }
+    private val credential = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val action = credentialAction
+        credentialAction = null
+        credentialBusy = false
+        if (result.resultCode == RESULT_OK) {
+            when (action) {
+                "enable" -> { privacyPrefs.edit().putBoolean("lock", true).apply(); lockEnabled = true; locked = false }
+                "disable" -> { privacyPrefs.edit().putBoolean("lock", false).apply(); lockEnabled = false; locked = false }
+                "unlock" -> locked = false
+            }
+            backgroundAt = null
+        }
+    }
+    private fun authenticate(action: String) {
+        if (credentialBusy) return
+        @Suppress("DEPRECATION")
+        val intent = keyguard.createConfirmDeviceCredentialIntent("Моё здоровье", "Подтвердите блокировку экрана устройства")
+        if (intent == null) {
+            Toast.makeText(this, "Настройте PIN-код, пароль или графический ключ в Android.", Toast.LENGTH_LONG).show()
+            return
+        }
+        credentialAction = action
+        credentialBusy = true
+        try { credential.launch(intent) } catch (_: Exception) {
+            credentialAction = null; credentialBusy = false
+            Toast.makeText(this, "Не удалось открыть системную проверку", Toast.LENGTH_LONG).show()
+        }
+    }
+    private fun applyCaptureProtection() {
+        val flag = android.view.WindowManager.LayoutParams.FLAG_SECURE
+        if (captureBlocked || locked) window.addFlags(flag) else window.clearFlags(flag)
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        lockEnabled = privacyPrefs.getBoolean("lock", false)
+        locked = lockEnabled
+        captureBlocked = privacyPrefs.getBoolean("capture_blocked", true)
+        applyCaptureProtection()
         val dao = HealthDatabase.get(this).dao()
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Mint, secondary = Sky, background = Bg, surface = Panel, surfaceVariant = PanelRaised, onBackground = Color.White, onSurface = Color.White)) {
-                HealthApp(dao)
+                if (locked) {
+                    Box(Modifier.fillMaxSize().background(Bg).padding(24.dp), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Icon(Icons.Default.Lock, "Заблокировано", tint = Mint, modifier = Modifier.size(44.dp))
+                            Text("Моё здоровье", fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                            Text("Для доступа подтвердите системную блокировку экрана. Если она была удалена, настройте её снова в Android.", color = Muted)
+                            Button(enabled = !credentialBusy, onClick = { authenticate("unlock") }) { Text("Разблокировать") }
+                        }
+                    }
+                } else HealthApp(dao, lockEnabled = lockEnabled, onLockEnabled = { authenticate(if (it) "enable" else "disable") },
+                    captureBlocked = captureBlocked, onCaptureBlocked = { captureBlocked = it; privacyPrefs.edit().putBoolean("capture_blocked", it).apply(); applyCaptureProtection() },
+                    onLockNow = { locked = lockEnabled; applyCaptureProtection() })
+                LaunchedEffect(locked) { applyCaptureProtection() }
             }
         }
     }
-
+    override fun onStop() {
+        super.onStop()
+        if (!credentialBusy) backgroundAt = android.os.SystemClock.elapsedRealtime()
+    }
+    override fun onStart() {
+        super.onStart()
+        val since = backgroundAt
+        backgroundAt = null
+        if (!credentialBusy && lockEnabled && since != null && android.os.SystemClock.elapsedRealtime() - since >= 120_000L) {
+            locked = true; applyCaptureProtection()
+        }
+    }
 }
 
-@Composable private fun HealthApp(dao: HealthDao) {
+@Composable private fun HealthApp(dao: HealthDao, lockEnabled: Boolean, onLockEnabled: (Boolean) -> Unit, captureBlocked: Boolean, onCaptureBlocked: (Boolean) -> Unit, onLockNow: () -> Unit) {
     var tab by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val measurements by dao.measurements().collectAsStateWithLifecycle(emptyList())
@@ -314,7 +381,25 @@ class MainActivity : ComponentActivity() {
                 5 -> ArchiveScreen(documents, onAdd = { addDocument.launch(arrayOf("application/pdf", "image/*")) }, onOpen = { uri -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(uri), "*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }.onFailure { Toast.makeText(context, "Не найдено приложение для открытия файла", Toast.LENGTH_LONG).show() } }, onDelete = { id -> scope.launch { val old = dao.exportDocuments().firstOrNull { it.id == id }; dao.deleteDocument(id); old?.let { ArchiveBackup.deleteOwned(context, it.uri) } } })
                 6 -> LabPhotoScreen(dao)
                 7 -> LocalHealthAssistantScreen(measurements, medicines, reminders, intakes)
-                else -> AboutAppScreen(version = packageInfo.versionName ?: "—", updateEnabled = updateEnabled, onUpdateEnabled = { updateEnabled = it; updatePrefs.edit().putBoolean("enabled", it).apply() }, updateStatus = updateStatus, checking = checkingUpdate, updateTag = updateTag, onCheck = { scope.launch { checkRelease(true) } })
+                else -> AboutAppScreen(version = packageInfo.versionName ?: "—", updateEnabled = updateEnabled, onUpdateEnabled = { updateEnabled = it; updatePrefs.edit().putBoolean("enabled", it).apply() }, updateStatus = updateStatus, checking = checkingUpdate, updateTag = updateTag, onCheck = { scope.launch { checkRelease(true) } }, lockEnabled = lockEnabled, onLockEnabled = onLockEnabled, captureBlocked = captureBlocked, onCaptureBlocked = onCaptureBlocked, onLockNow = onLockNow, onErase = {
+                    scope.launch {
+                        backupBusy = true
+                        try {
+                            val oldReminders = dao.exportReminders()
+                            val oldDocuments = dao.exportDocuments()
+                            dao.eraseDiary()
+                            oldReminders.forEach { ReminderScheduler.cancel(context, it.id) }
+                            withContext(Dispatchers.IO) {
+                                oldDocuments.forEach { ArchiveBackup.deleteOwned(context, it.uri) }
+                                context.contentResolver.persistedUriPermissions.forEach { permission ->
+                                    runCatching { context.contentResolver.releasePersistableUriPermission(permission.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                                }
+                            }
+                            Toast.makeText(context, "Локальный дневник очищен", Toast.LENGTH_LONG).show()
+                        } catch (e: Exception) { Toast.makeText(context, "Ошибка очистки", Toast.LENGTH_LONG).show() }
+                        finally { backupBusy = false }
+                    }
+                }, busy = backupBusy)
             }
         }
     }
@@ -732,9 +817,16 @@ data class BackupPayload(
 )
 
 
-@Composable private fun AboutAppScreen(version: String, updateEnabled: Boolean, onUpdateEnabled: (Boolean) -> Unit, updateStatus: String, checking: Boolean, updateTag: String?, onCheck: () -> Unit) {
+@Composable private fun AboutAppScreen(version: String, updateEnabled: Boolean, onUpdateEnabled: (Boolean) -> Unit, updateStatus: String, checking: Boolean, updateTag: String?, onCheck: () -> Unit, lockEnabled: Boolean, onLockEnabled: (Boolean) -> Unit, captureBlocked: Boolean, onCaptureBlocked: (Boolean) -> Unit, onLockNow: () -> Unit, onErase: () -> Unit, busy: Boolean) {
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val context = androidx.compose.ui.platform.LocalContext.current
+    var erase by remember { mutableStateOf(false) }
+    var eraseText by remember { mutableStateOf("") }
+    if (erase) AlertDialog(onDismissRequest = { erase = false; eraseText = "" }, title = { Text("Удалить все записи?") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Будут удалены измерения, препараты, журнал приёма, напоминания и медицинский архив приложения. Исходные внешние файлы и созданные резервные копии останутся. Для восстановления нужна резервная копия. Введите УДАЛИТЬ.")
+            OutlinedTextField(eraseText, { eraseText = it }, singleLine = true)
+        } }, confirmButton = { TextButton(enabled = eraseText == "УДАЛИТЬ" && !busy, onClick = { erase = false; eraseText = ""; onErase() }) { Text("Удалить", color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton(onClick = { erase = false; eraseText = "" }) { Text("Отмена") } })
     var licenseName by remember { mutableStateOf<String?>(null) }
     val licenseFiles = remember { listOf("Components.txt" to "Сторонние компоненты", "Apache-2.0.txt" to "Apache License 2.0", "Tesseract.txt" to "Tesseract OCR", "Leptonica.txt" to "Leptonica", "libpng.txt" to "libpng", "IJG-libjpeg.txt" to "Independent JPEG Group") }
     licenseName?.let { name ->
@@ -775,6 +867,25 @@ data class BackupPayload(
                     if (updateStatus.isNotBlank()) Text(updateStatus, color = Muted, fontSize = 12.sp)
                     if (updateTag != null) TextButton(onClick = { runCatching { uriHandler.openUri(UpdateChecker.releaseUrl(updateTag)) } }) { Text("Открыть стабильный релиз $updateTag") }
                     Text("Проверяется только номер версии на GitHub. Медицинские данные не передаются. Установка — только по вашему решению из доверенного источника.", color = Muted, fontSize = 11.sp)
+                }
+            }
+        }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Защита данных", color = Mint, fontWeight = FontWeight.SemiBold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Блокировка приложения системным PIN-кодом или паролем", Modifier.weight(1f), fontSize = 13.sp)
+                        Switch(checked = lockEnabled, onCheckedChange = onLockEnabled, enabled = !busy)
+                    }
+                    Text("При запуске и после двух минут в фоне. Блокировка доступа не является дополнительным шифрованием базы.", color = Muted, fontSize = 12.sp)
+                    if (lockEnabled) OutlinedButton(onClick = onLockNow, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Заблокировать сейчас") }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Запрет снимков и записи экрана", Modifier.weight(1f), fontSize = 13.sp)
+                        Switch(checked = captureBlocked, onCheckedChange = onCaptureBlocked)
+                    }
+                    Text("По умолчанию включено. Внешние приложения могут самостоятельно показывать переданные им документы.", color = Muted, fontSize = 12.sp)
+                    OutlinedButton(onClick = { eraseText = ""; erase = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Удалить все записи дневника", color = MaterialTheme.colorScheme.error) }
                 }
             }
         }

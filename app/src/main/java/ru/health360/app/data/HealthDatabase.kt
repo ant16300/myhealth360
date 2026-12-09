@@ -85,6 +85,9 @@ data class HealthDocument(
         replaceBackup(payload.measurements, payload.medicines, payload.reminders, payload.intakes)
         if (documents != null) { clearDocuments(); insertDocuments(documents) }
     }
+    @Transaction suspend fun eraseDiary() {
+        clearMeasurements(); clearMedicines(); clearReminders(); clearIntakes(); clearDocuments()
+    }
     @Query("DELETE FROM measurements") suspend fun clearMeasurements()
     @Query("DELETE FROM medicines") suspend fun clearMedicines()
     @Query("DELETE FROM reminders") suspend fun clearReminders()
