@@ -4,7 +4,6 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.widget.Toast
-import android.graphics.pdf.PdfDocument
 import java.io.ByteArrayOutputStream
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -157,60 +156,34 @@ class MainActivity : ComponentActivity() {
             }.onFailure { Toast.makeText(context, "Ошибка CSV: ${it.message}", Toast.LENGTH_LONG).show() }
         }
     }
+    var reportDays by remember { mutableIntStateOf(30) }
+    var reportIncludeMeds by remember { mutableStateOf(true) }
+    var reportOptions by remember { mutableStateOf(false) }
+    var reportBusy by remember { mutableStateOf(false) }
     val exportPdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
-        if (uri != null) scope.launch {
-            runCatching {
-                val rows = dao.exportMeasurements()
-                val meds = dao.exportMedicines()
-                val intakes = dao.exportIntakes()
+        if (uri != null && !reportBusy) scope.launch {
+            reportBusy = true
+            try {
+                val snapshot = dao.snapshotBackup()
+                val now = System.currentTimeMillis()
+                val report = ru.health360.app.data.DoctorReport.build(snapshot, reportDays, now, reportIncludeMeds, java.time.ZoneId.systemDefault())
                 withContext(Dispatchers.IO) {
-                    val pdf = PdfDocument()
-                    val lines = buildList {
-                        add("МОЁ ЗДОРОВЬЕ — ОТЧЁТ ДЛЯ ВРАЧА")
-                        add("Дата формирования: ${dateTime(System.currentTimeMillis())}")
-                        add("Период: вся сохранённая история (${rows.size} измерений)")
-                        val bp = rows.filter { it.type == "Давление" && it.value2 != null }
-                        if (bp.isNotEmpty()) add("Среднее давление: ${bp.map { it.value1 }.average().toInt()}/${bp.mapNotNull { it.value2 }.average().toInt()} мм рт. ст. (${bp.size} измерений)")
-                        val pulseRows = rows.filter { it.type == "Пульс" }
-                        if (pulseRows.isNotEmpty()) add("Средний пульс: ${pulseRows.map { it.value1 }.average().toInt()} уд/мин (${pulseRows.size} измерений)")
-                        add("")
-                        add("ИЗМЕРЕНИЯ И ДИНАМИКА")
-                        rows.forEach { add("${dateTime(it.measuredAt)} | ${it.type}: ${measurementValue(it)}${if (it.note.isBlank()) "" else " | ${it.note}"}") }
-                        add("")
-                        add("ПРЕПАРАТЫ")
-                        meds.forEach { add("${it.name} | ${it.dose} | ${if (it.active) "активен" else "неактивен"} | ${it.schedule}") }
-                        add("")
-                        add("ФАКТИЧЕСКИЙ ПРИЁМ ПРЕПАРАТОВ")
-                        intakes.forEach { add("${dateTime(it.takenAt)} | ${it.medicineName} | ${it.dose}${if (it.note.isBlank()) "" else " | ${it.note}"}") }
-                        add("")
-                        add("Отчёт сформирован локально из записей приложения. Не является медицинским заключением.")
-                    }
-                    val paint = android.graphics.Paint().apply { color = android.graphics.Color.BLACK; textSize = 10f; typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL) }
-                    val titlePaint = android.graphics.Paint(paint).apply { textSize = 16f; isFakeBoldText = true }
-                    val perPage = 65
-                    lines.chunked(perPage).forEachIndexed { pageIndex, pageLines ->
-                        val info = PdfDocument.PageInfo.Builder(595, 842, pageIndex + 1).create()
-                        val page = pdf.startPage(info)
-                        var y = 48f
-                        pageLines.forEachIndexed { index, line ->
-                            page.canvas.drawText(line.take(105), 40f, y, if (pageIndex == 0 && index == 0) titlePaint else paint)
-                            y += 11.5f
-                        }
-                        pdf.finishPage(page)
-                    }
-                    context.contentResolver.openOutputStream(uri)?.use { pdf.writeTo(it) } ?: error("Не удалось записать PDF")
-                    pdf.close()
+                    context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                        ru.health360.app.data.DoctorReport.writePdf(report, out)
+                    } ?: error("Не удалось записать PDF")
                 }
                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "application/pdf"
                     putExtra(Intent.EXTRA_STREAM, uri)
                     putExtra(Intent.EXTRA_SUBJECT, "Медицинский отчёт")
-                    putExtra(Intent.EXTRA_TEXT, "Медицинский отчёт из приложения «Моё здоровье»")
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    clipData = android.content.ClipData.newRawUri("Медицинский отчёт", uri)
                 }
-                context.startActivity(Intent.createChooser(shareIntent, "Отправить отчёт врачу"))
-                Toast.makeText(context, "PDF сохранён. Выберите приложение для отправки — например, MAX, если он установлен.", Toast.LENGTH_LONG).show()
-            }.onFailure { Toast.makeText(context, "Ошибка PDF: ${it.message}", Toast.LENGTH_LONG).show() }
+                runCatching { context.startActivity(Intent.createChooser(shareIntent, "Отправить отчёт врачу")) }
+                Toast.makeText(context, "PDF сохранён", Toast.LENGTH_SHORT).show()
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { Toast.makeText(context, "Ошибка PDF: ${e.message}", Toast.LENGTH_LONG).show() }
+            finally { reportBusy = false }
         }
     }
     val importBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -316,7 +289,7 @@ class MainActivity : ComponentActivity() {
                 1 -> MeasurementsScreen(measurements, onAdd = { records -> scope.launch { dao.saveMeasurements(records) } }, onDelete = { item -> scope.launch { dao.deleteMeasurement(item) } })
                 2 -> MedicinesScreen(medicines, intakes, onSave = { scope.launch { dao.saveMedicine(it) } }, onDelete = { scope.launch { dao.deleteMedicine(it) } }, onToggle = { scope.launch { dao.saveMedicine(it.copy(active = !it.active)) } }, onTake = { med -> scope.launch { dao.addIntake(MedicationIntake(medicineId = med.id, medicineName = med.name, dose = med.dose)) } })
                 3 -> RemindersScreen(reminders, onSave = { scope.launch { dao.saveReminder(it) } }, onDelete = { id -> scope.launch { dao.deleteReminder(id); ReminderScheduler.cancel(context, id) } }, onToggle = { scope.launch { dao.saveReminder(it.copy(enabled = !it.enabled)) } })
-                4 -> AnalyticsScreen(measurements, intakes, dao, onExport = { if (!backupBusy) passwordMode = "export" }, onImport = { if (!backupBusy) importBackup.launch(arrayOf("*/*")) }, onPdf = { exportPdf.launch("health360-report.pdf") }, onCsv = { exportCsv.launch("health360-measurements.csv") })
+                4 -> AnalyticsScreen(measurements, intakes, dao, onExport = { if (!backupBusy) passwordMode = "export" }, onImport = { if (!backupBusy) importBackup.launch(arrayOf("*/*")) }, onPdf = { days -> if (!reportBusy) { reportDays = days; reportOptions = true } }, onCsv = { exportCsv.launch("health360-measurements.csv") })
                 5 -> ArchiveScreen(documents, busy = documentBusy || backupBusy, onAdd = { addDocument.launch(arrayOf("application/pdf", "image/*")) }, onOpen = { uri -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(uri), "*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }.onFailure { Toast.makeText(context, "Не найдено приложение для открытия файла", Toast.LENGTH_LONG).show() } }, onDelete = { id -> scope.launch { val old = dao.exportDocuments().firstOrNull { it.id == id }; dao.deleteDocument(id); old?.let { ArchiveBackup.deleteOwned(context, it.uri) } } })
                 6 -> LabPhotoScreen(dao)
                 7 -> LocalHealthAssistantScreen(measurements, medicines, reminders, intakes)
@@ -341,6 +314,24 @@ class MainActivity : ComponentActivity() {
                 }, busy = backupBusy)
             }
         }
+    }
+    if (reportOptions) {
+        AlertDialog(onDismissRequest = { reportOptions = false }, title = { Text("Отчёт для врача") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Период отчёта")
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(7, 14, 30, 90, 365, 0).forEach { days ->
+                        FilterChip(selected = reportDays == days, onClick = { reportDays = days }, label = { Text(if (days == 0) "Всё" else "$days дн.") })
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(reportIncludeMeds, { reportIncludeMeds = it })
+                    Text("Включить список препаратов и журнал приёма")
+                }
+                Text("В PDF будут измерения и заметки за выбранный период. Фото и документы архива не включаются. Файл не зашифрован — передавайте его только выбранному получателю.", style = MaterialTheme.typography.bodySmall, color = Muted)
+            } },
+            confirmButton = { TextButton(onClick = { reportOptions = false; exportPdf.launch("moe-zdorovie-report.pdf") }) { Text("Сохранить PDF") } },
+            dismissButton = { TextButton(onClick = { reportOptions = false }) { Text("Отмена") } })
     }
     passwordMode?.let { mode ->
         var password by remember(mode) { mutableStateOf("") }
@@ -735,7 +726,7 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
     }
 }
 
-@Composable private fun AnalyticsScreen(items: List<Measurement>, intakes: List<MedicationIntake>, dao: HealthDao, onExport: () -> Unit, onImport: () -> Unit, onPdf: () -> Unit, onCsv: () -> Unit) {
+@Composable private fun AnalyticsScreen(items: List<Measurement>, intakes: List<MedicationIntake>, dao: HealthDao, onExport: () -> Unit, onImport: () -> Unit, onPdf: (Int) -> Unit, onCsv: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
     var period by remember { mutableIntStateOf(30) }
     val cutoff = System.currentTimeMillis() - period.toLong() * 24L * 60L * 60L * 1000L
@@ -745,7 +736,7 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onClick = onExport, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.FileDownload, null); Spacer(Modifier.width(3.dp)); Text("Защищённая копия") }
         OutlinedButton(onClick = onImport, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.FileUpload, null); Spacer(Modifier.width(3.dp)); Text("Восстановить копию") }
-        OutlinedButton(onClick = onPdf, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.PictureAsPdf, null); Spacer(Modifier.width(3.dp)); Text("Отчёт врачу") }
+        OutlinedButton(onClick = { onPdf(period) }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.PictureAsPdf, null); Spacer(Modifier.width(3.dp)); Text("Отчёт врачу") }
     }
     OutlinedButton(onClick = onCsv, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.TableChart, null); Spacer(Modifier.width(7.dp)); Text("Экспорт измерений в CSV (Excel)") }
     if (filtered.isEmpty()) Text("За выбранный период записей нет.", color = Muted, modifier = Modifier.padding(top = 18.dp))
