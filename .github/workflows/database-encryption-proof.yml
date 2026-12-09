@@ -36,3 +36,5 @@ jobs:
             adb install -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             adb shell am instrument -w -e class ru.health360.app.DatabaseEncryptionProofTest ru.health360.app.test/androidx.test.runner.AndroidJUnitRunner | tee /tmp/cipher-proof.log
             grep -F 'OK (1 test)' /tmp/cipher-proof.log
+            adb shell am instrument -w -e class ru.health360.app.DatabaseKeyEnvelopeTest ru.health360.app.test/androidx.test.runner.AndroidJUnitRunner | tee /tmp/key-envelope.log
+            grep -F 'OK (1 test)' /tmp/key-envelope.log
