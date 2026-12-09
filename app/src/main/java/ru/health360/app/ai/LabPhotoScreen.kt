@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
 import kotlinx.coroutines.launch
 import ru.health360.app.data.HealthDao
-import ru.health360.app.data.HealthDocument
+import ru.health360.app.data.DocumentStore
 import com.googlecode.tesseract.android.TessBaseAPI
 import java.io.File
 
@@ -112,7 +112,6 @@ fun LabPhotoScreen(dao: HealthDao) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             selectedUri = uri
-            runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             owner = null
             recognizedText = ""
             parsed = emptyList()
@@ -137,7 +136,7 @@ fun LabPhotoScreen(dao: HealthDao) {
             Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium) {
                 Text(recognizedText, Modifier.fillMaxWidth().padding(12.dp), style = MaterialTheme.typography.bodyMedium)
             }
-            TextButton(onClick = { clipboard.setText(AnnotatedString(recognizedText)) }, modifier = Modifier.fillMaxWidth()) { Text("Скопировать текст для вкладки «ИИ»") }
+            TextButton(onClick = { clipboard.setText(AnnotatedString(recognizedText)) }, modifier = Modifier.fillMaxWidth()) { Text("Скопировать распознанный текст") }
             if (parsed.isNotEmpty()) {
                 Text("Найденные показатели", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text("Сравнение выполняется только с явно указанным числовым диапазоном на бланке. Проверьте каждую цифру.", style = MaterialTheme.typography.bodySmall)
@@ -176,9 +175,9 @@ fun LabPhotoScreen(dao: HealthDao) {
                                     parsed.forEach { append(it.name).append(": ").append(it.value).append(" ").append(it.unit).append("; референс: ").append(it.reference).append("; ").append(evaluateLabMarker(it.value, it.reference)).append("\n") }
                                 }
                             }
-                            dao.addDocument(HealthDocument(title = "Анализы — " + java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date()), uri = uri.toString(), mimeType = context.contentResolver.getType(uri) ?: "image/*", note = summary))
+                            DocumentStore.add(context, dao, uri, title = "Анализы — " + java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date()), note = summary)
                             saved = true
-                            status = "Анализ сохранён в архив. Сохранены текст и ссылка на исходное фото; не удаляйте оригинал."
+                            status = "Анализ сохранён в архив. Сохранены текст и отдельная копия исходного фото."
                         }.onFailure { status = "Не удалось сохранить в архив: ${it.localizedMessage}" }
                         saving = false
                     }

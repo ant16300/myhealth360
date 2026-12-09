@@ -1,0 +1,37 @@
+package ru.health360.app
+import android.net.Uri
+import androidx.core.content.FileProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import ru.health360.app.data.*
+import java.io.File
+import java.util.UUID
+
+@RunWith(AndroidJUnit4::class)
+class DocumentStoreTest {
+    @Test fun independentCopySurvivesSourceDeletion() = runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val dao = HealthDatabase.get(ctx).dao()
+        val dir = File(ctx.filesDir, "restored_archive").apply { mkdirs() }
+        val original = File(dir, UUID.randomUUID().toString() + ".png")
+        val expected = byteArrayOf(1,2,3,4,5)
+        original.writeBytes(expected)
+        val source = FileProvider.getUriForFile(ctx, ctx.packageName + ".archive", original)
+        var row: HealthDocument? = null
+        try {
+            val id = DocumentStore.add(ctx, dao, source, "Synthetic photo", "Synthetic note")
+            row = dao.exportDocuments().single { it.id == id }
+            assertNotEquals(source.toString(), row.uri)
+            assertEquals("Synthetic note", row.note)
+            assertTrue(original.delete())
+            assertArrayEquals(expected, ctx.contentResolver.openInputStream(Uri.parse(row.uri))!!.use { it.readBytes() })
+        } finally {
+            original.delete()
+            row?.let { dao.deleteDocument(it.id); ArchiveBackup.deleteOwned(ctx, it.uri) }
+        }
+    }
+}

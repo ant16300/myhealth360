@@ -238,12 +238,16 @@ class MainActivity : ComponentActivity() {
             backupBusy = false
         }
     }
+    var documentBusy by remember { mutableStateOf(false) }
     val addDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) runCatching {
-            context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "Медицинский документ"
-            scope.launch { dao.addDocument(HealthDocument(title = name, uri = uri.toString(), mimeType = context.contentResolver.getType(uri) ?: "application/octet-stream")) }
-        }.onFailure { Toast.makeText(context, "Не удалось добавить файл: ${it.message}", Toast.LENGTH_LONG).show() }
+        if (uri != null && !documentBusy && !backupBusy) scope.launch {
+            documentBusy = true
+            try {
+                DocumentStore.add(context, dao, uri)
+                Toast.makeText(context, "Копия сохранена в архиве", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) { Toast.makeText(context, "Не удалось добавить файл: ${e.message}", Toast.LENGTH_LONG).show() }
+            finally { documentBusy = false }
+        }
     }
     var moreMenuExpanded by remember { mutableStateOf(false) }
     Scaffold(containerColor = Bg, bottomBar = {
@@ -313,7 +317,7 @@ class MainActivity : ComponentActivity() {
                 2 -> MedicinesScreen(medicines, intakes, onSave = { scope.launch { dao.saveMedicine(it) } }, onDelete = { scope.launch { dao.deleteMedicine(it) } }, onToggle = { scope.launch { dao.saveMedicine(it.copy(active = !it.active)) } }, onTake = { med -> scope.launch { dao.addIntake(MedicationIntake(medicineId = med.id, medicineName = med.name, dose = med.dose)) } })
                 3 -> RemindersScreen(reminders, onSave = { scope.launch { dao.saveReminder(it) } }, onDelete = { id -> scope.launch { dao.deleteReminder(id); ReminderScheduler.cancel(context, id) } }, onToggle = { scope.launch { dao.saveReminder(it.copy(enabled = !it.enabled)) } })
                 4 -> AnalyticsScreen(measurements, intakes, dao, onExport = { if (!backupBusy) passwordMode = "export" }, onImport = { if (!backupBusy) importBackup.launch(arrayOf("*/*")) }, onPdf = { exportPdf.launch("health360-report.pdf") }, onCsv = { exportCsv.launch("health360-measurements.csv") })
-                5 -> ArchiveScreen(documents, onAdd = { addDocument.launch(arrayOf("application/pdf", "image/*")) }, onOpen = { uri -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(uri), "*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }.onFailure { Toast.makeText(context, "Не найдено приложение для открытия файла", Toast.LENGTH_LONG).show() } }, onDelete = { id -> scope.launch { val old = dao.exportDocuments().firstOrNull { it.id == id }; dao.deleteDocument(id); old?.let { ArchiveBackup.deleteOwned(context, it.uri) } } })
+                5 -> ArchiveScreen(documents, busy = documentBusy || backupBusy, onAdd = { addDocument.launch(arrayOf("application/pdf", "image/*")) }, onOpen = { uri -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(uri), "*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }.onFailure { Toast.makeText(context, "Не найдено приложение для открытия файла", Toast.LENGTH_LONG).show() } }, onDelete = { id -> scope.launch { val old = dao.exportDocuments().firstOrNull { it.id == id }; dao.deleteDocument(id); old?.let { ArchiveBackup.deleteOwned(context, it.uri) } } })
                 6 -> LabPhotoScreen(dao)
                 7 -> LocalHealthAssistantScreen(measurements, medicines, reminders, intakes)
                 else -> AboutAppScreen(version = packageInfo.versionName ?: "—", updateEnabled = updateEnabled, onUpdateEnabled = { updateEnabled = it; updatePrefs.edit().putBoolean("enabled", it).apply() }, updateStatus = updateStatus, checking = checkingUpdate, updateTag = updateTag, onCheck = { scope.launch { checkRelease(true) } }, onErase = {
@@ -734,11 +738,38 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
     }
 }
 
-@Composable private fun ArchiveScreen(items: List<HealthDocument>, onAdd: () -> Unit, onOpen: (String) -> Unit, onDelete: (Long) -> Unit) {
-    ScreenTitle("Медицинский архив", "Хранение ссылок на PDF и фотографии в памяти устройства")
-    Button(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Добавить PDF или фото") }
+@Composable private fun ArchiveScreen(items: List<HealthDocument>, busy: Boolean, onAdd: () -> Unit, onOpen: (String) -> Unit, onDelete: (Long) -> Unit) {
+    var deleting by remember { mutableStateOf<HealthDocument?>(null) }
+    var details by remember { mutableStateOf<HealthDocument?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    ScreenTitle("Медицинский архив", "Новые PDF и фотографии сохраняются в приложении; прежние ссылки остаются доступными")
+    Button(enabled = !busy, onClick = onAdd, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Добавить PDF или фото") }
+    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (items.isEmpty()) Text("Архив пока пуст. Добавьте результаты анализов, заключения или снимки.", color = Muted, modifier = Modifier.padding(top = 18.dp))
-    LazyColumn { items(items, key = { it.id }) { doc -> Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) { Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Icon(if (doc.mimeType == "application/pdf") Icons.Default.PictureAsPdf else Icons.Default.Image, null, tint = Mint); Column(Modifier.weight(1f).padding(start = 10.dp)) { Text(doc.title, fontWeight = FontWeight.SemiBold); Text(dateTime(doc.addedAt), color = Muted, fontSize = 10.sp); Text(doc.mimeType, color = Muted, fontSize = 10.sp) }; IconButton(onClick = { onOpen(doc.uri) }) { Icon(Icons.Default.OpenInNew, "Открыть") }; IconButton(onClick = { onDelete(doc.id) }) { Icon(Icons.Default.Delete, "Удалить") } } } } }
+    LazyColumn { items(items, key = { it.id }) { doc ->
+        val owned = Uri.parse(doc.uri).authority == context.packageName + ".archive"
+        Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (doc.mimeType == "application/pdf") Icons.Default.PictureAsPdf else Icons.Default.Image, null, tint = Mint)
+                    Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                        Text(doc.title, fontWeight = FontWeight.SemiBold)
+                        Text(dateTime(doc.addedAt), color = Muted, fontSize = 11.sp)
+                        Text(if (owned) "Копия в архиве" else "Ссылка на исходный файл", color = Muted, fontSize = 11.sp)
+                    }
+                    IconButton(onClick = { onOpen(doc.uri) }) { Icon(Icons.Default.OpenInNew, "Открыть документ") }
+                    IconButton(enabled = !busy, onClick = { deleting = doc }) { Icon(Icons.Default.Delete, "Удалить документ") }
+                }
+                if (doc.note.isNotBlank()) TextButton(onClick = { details = doc }) { Text("Посмотреть текст и заметки") }
+            }
+        }
+    } }
+    deleting?.let { doc -> ConfirmDelete("Удалить «${doc.title}» из архива? Исходный внешний файл останется.", { deleting = null }) { onDelete(doc.id); deleting = null } }
+    details?.let { doc ->
+        AlertDialog(onDismissRequest = { details = null }, title = { Text(doc.title) },
+            text = { Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) { Text(doc.note) } },
+            confirmButton = { TextButton(onClick = { details = null }) { Text("Закрыть") } })
+    }
 }
 
 data class BackupPayload(
