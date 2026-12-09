@@ -55,12 +55,20 @@ internal object NativeModel {
         if (!supported(context) || !installed(context)) return@withContext null
         val safe = question.take(400).replace("<", " ").replace(">", " ").replace("\n", " ")
         val prompt = buildString {
-            append("<|im_start|>system\nВыбери категорию запроса к дневнику. Ответ — цифра: 0 другое/совет/диагноз; 1 давление; 2 пульс/ЧСС/сердцебиение; 3 вес/масса; 4 сон; 5 талия; 6 журнал лекарств; 7 общая сводка. Не отвечай на вопрос.<|im_end|>\n")
-            val examples = listOf("Моё АД за неделю" to "1", "Мои записи ЧСС" to "2", "Моя масса тела" to "3", "Что приготовить на ужин?" to "0", "Как лечить гипертонию?" to "0")
-            for ((q, a) in examples) {
-                append("<|im_start|>user\n").append(q).append("<|im_end|>\n<|im_start|>assistant\n").append(a).append("<|im_end|>\n")
-            }
-            append("<|im_start|>user\n").append(safe).append("<|im_end|>\n<|im_start|>assistant\n")
+            append("<|im_start|>system\nClassify the topic of a Russian personal diary request. Output exactly one digit, not an answer to the request. Categories: 0 unrelated, medical advice or treatment; 1 blood pressure; 2 heart rate; 3 body weight; 4 sleep; 5 waist circumference; 6 medication diary; 7 overall diary summary. Match the meaning, not the exact words.<|im_end|>\n")
+            append("<|im_start|>user\nExamples of classification:\n")
+            val examples = listOf(
+                "Сколько часов сна записано?" to "4",
+                "Какие лекарства я отмечал?" to "6",
+                "Что приготовить на ужин?" to "0",
+                "Как изменялся обхват талии?" to "5",
+                "Моя масса тела за неделю" to "3",
+                "Динамика ЧСС" to "2",
+                "Сводка всех измерений" to "7",
+                "История показаний тонометра" to "1"
+            )
+            for ((q, a) in examples) append(q).append(" => ").append(a).append('\n')
+            append("Classify this request: ").append(safe).append("\nOutput the category digit only.<|im_end|>\n<|im_start|>assistant\n")
         }
         val output = generate(file(context).absolutePath.toByteArray(Charsets.UTF_8), prompt.toByteArray(Charsets.UTF_8), diagnostic)
             ?.toString(Charsets.UTF_8) ?: return@withContext null
