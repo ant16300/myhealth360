@@ -301,7 +301,7 @@ class MainActivity : ComponentActivity() {
             }
             when (tab) {
                 0 -> HomeScreen(measurements, medicines.count { it.active }, reminders, onOpenDiary = { tab = 1 }, onOpenReminders = { tab = 3 })
-                1 -> MeasurementsScreen(measurements, onAdd = { records -> scope.launch { records.forEach { dao.addMeasurement(it) } } }, onDelete = { item -> scope.launch { dao.deleteMeasurement(item) } })
+                1 -> MeasurementsScreen(measurements, onAdd = { records -> scope.launch { dao.saveMeasurements(records) } }, onDelete = { item -> scope.launch { dao.deleteMeasurement(item) } })
                 2 -> MedicinesScreen(medicines, intakes, onSave = { scope.launch { dao.saveMedicine(it) } }, onDelete = { scope.launch { dao.deleteMedicine(it) } }, onToggle = { scope.launch { dao.saveMedicine(it.copy(active = !it.active)) } }, onTake = { med -> scope.launch { dao.addIntake(MedicationIntake(medicineId = med.id, medicineName = med.name, dose = med.dose)) } })
                 3 -> RemindersScreen(reminders, onSave = { scope.launch { dao.saveReminder(it) } }, onDelete = { id -> scope.launch { dao.deleteReminder(id); ReminderScheduler.cancel(context, id) } }, onToggle = { scope.launch { dao.saveReminder(it.copy(enabled = !it.enabled)) } })
                 4 -> AnalyticsScreen(measurements, intakes, dao, onExport = { if (!backupBusy) passwordMode = "export" }, onImport = { if (!backupBusy) importBackup.launch(arrayOf("*/*")) }, onPdf = { exportPdf.launch("health360-report.pdf") }, onCsv = { exportCsv.launch("health360-measurements.csv") })
@@ -471,9 +471,17 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
 
 @Composable private fun MeasurementsScreen(items: List<Measurement>, onAdd: (List<Measurement>) -> Unit, onDelete: (Measurement) -> Unit) {
     var show by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<Measurement?>(null) }
+    var deleting by remember { mutableStateOf<Measurement?>(null) }
+    var filter by remember { mutableStateOf("Все") }
     ScreenTitle("Дневник показателей", "Давление, пульс, вес, талия, сон, шаги, вода, тренировки и самочувствие")
     Button(onClick = { show = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Добавить измерение") }
-    LazyColumn { items(items, key = { it.id }) { item ->
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        (listOf("Все") + items.map { it.type }.distinct().sorted()).forEach { label -> FilterChip(selected = filter == label, onClick = { filter = label }, label = { Text(label) }) }
+    }
+    val shown = if (filter == "Все") items else items.filter { it.type == filter }
+    if (shown.isEmpty()) Text("Нет записей. Добавьте измерение.", color = Muted, modifier = Modifier.padding(vertical = 12.dp))
+    LazyColumn { items(shown, key = { it.id }) { item ->
         Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
             Row(Modifier.padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -481,28 +489,43 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
                     Text(measurementValue(item), fontSize = 21.sp, fontWeight = FontWeight.Bold)
                     Text(dateTime(item.measuredAt) + if (item.note.isNotBlank()) " · ${item.note}" else "", color = Muted, fontSize = 11.sp)
                 }
-                IconButton(onClick = { onDelete(item) }) { Icon(Icons.Default.Delete, "Удалить запись", tint = Muted) }
+                IconButton(onClick = { editing = item }) { Icon(Icons.Default.Edit, "Изменить запись") }
+                IconButton(onClick = { deleting = item }) { Icon(Icons.Default.Delete, "Удалить запись", tint = Muted) }
             }
         }
     } }
-    if (show) MeasurementDialog(onDismiss = { show = false }, onSave = { onAdd(it); show = false })
+    if (show || editing != null) MeasurementDialog(initial = editing, onDismiss = { show = false; editing = null }, onSave = { onAdd(it); show = false; editing = null })
+    deleting?.let { row -> ConfirmDelete("Удалить запись «${row.type}»?", { deleting = null }) { onDelete(row); deleting = null } }
 }
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun MeasurementDialog(onDismiss: () -> Unit, onSave: (List<Measurement>) -> Unit) {
+@Composable private fun MeasurementDialog(initial: Measurement?, onDismiss: () -> Unit, onSave: (List<Measurement>) -> Unit) {
     var invalid by remember { mutableStateOf(false) }
-    var type by remember { mutableStateOf("Давление") }; var a by remember { mutableStateOf("") }; var b by remember { mutableStateOf("") }; var pulse by remember { mutableStateOf("") }; var note by remember { mutableStateOf("") }
+    var type by remember { mutableStateOf(initial?.type ?: "Давление") }; var a by remember { mutableStateOf(initial?.value1?.toString().orEmpty()) }; var b by remember { mutableStateOf(initial?.value2?.toString().orEmpty()) }; var pulse by remember { mutableStateOf("") }; var note by remember { mutableStateOf(initial?.note.orEmpty()) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var timestamp by remember { mutableLongStateOf(initial?.measuredAt ?: System.currentTimeMillis()) }
     val unit = when (type) { "Вес" -> "кг"; "Талия" -> "см"; "Пульс" -> "уд/мин"; "Температура" -> "°C"; "Глюкоза" -> "ммоль/л"; "Сон" -> "ч"; "Шаги" -> "шагов"; "Вода" -> "мл"; "Тренировка" -> "мин"; "Самочувствие", "Настроение" -> "балл/5"; else -> "мм рт. ст." }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Новое измерение") }, text = {
-        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(if (initial == null) "Новое измерение" else "Изменить измерение") }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            TextButton(onClick = {
+                val cal = java.util.Calendar.getInstance().apply { timeInMillis = timestamp }
+                android.app.DatePickerDialog(context, { _, y, month, day ->
+                    cal.set(y, month, day)
+                    android.app.TimePickerDialog(context, { _, h, minute ->
+                        cal.set(java.util.Calendar.HOUR_OF_DAY, h); cal.set(java.util.Calendar.MINUTE, minute)
+                        cal.set(java.util.Calendar.SECOND, 0); cal.set(java.util.Calendar.MILLISECOND, 0)
+                        timestamp = cal.timeInMillis
+                    }, cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE), true).show()
+                }, cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH), cal.get(java.util.Calendar.DAY_OF_MONTH)).apply { datePicker.maxDate = System.currentTimeMillis() }.show()
+            }) { Icon(Icons.Default.CalendarToday, null); Spacer(Modifier.width(6.dp)); Text(dateTime(timestamp)) }
             var expanded by remember { mutableStateOf(false) }
-            ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+            ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { if (initial == null) expanded = it }) {
                 OutlinedTextField(type, {}, readOnly = true, label = { Text("Показатель") }, modifier = Modifier.menuAnchor().fillMaxWidth())
                 ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { listOf("Давление", "Пульс", "Вес", "Талия", "Температура", "Глюкоза", "Сон", "Шаги", "Вода", "Тренировка", "Самочувствие", "Настроение").forEach { DropdownMenuItem(text = { Text(it) }, onClick = { type = it; expanded = false }) } }
             }
             OutlinedTextField(a, { a = it }, label = { Text(if (type == "Давление") "Верхнее" else "Значение") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
             if (type == "Давление") {
                 OutlinedTextField(b, { b = it }, label = { Text("Нижнее давление") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
-                OutlinedTextField(pulse, { pulse = it }, label = { Text("Пульс, уд/мин (необязательно)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                if (initial == null) OutlinedTextField(pulse, { pulse = it }, label = { Text("Пульс, уд/мин (необязательно)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
             }
             OutlinedTextField(note, { note = it }, label = { Text("Заметка (необязательно)") }, singleLine = true)
             if (invalid) Text("Проверьте числа, верхнее и нижнее давление и пульс.", color = MaterialTheme.colorScheme.error)
@@ -512,8 +535,8 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
         val bv = if (type == "Давление") b.replace(',', '.').toDoubleOrNull() else null
         val pv = if (type == "Давление" && pulse.isNotBlank()) pulse.replace(',', '.').toDoubleOrNull() else null
         if (av != null && av.isFinite() && av >= 0 && (type != "Давление" || (bv != null && bv.isFinite() && bv > 0 && av > bv)) && (type != "Давление" || pulse.isBlank() || (pv != null && pv.isFinite() && pv > 0))) {
-            val timestamp = System.currentTimeMillis()
-            val records = mutableListOf(Measurement(type = type, value1 = av, value2 = bv, unit = unit, note = note, measuredAt = timestamp))
+            if (timestamp > System.currentTimeMillis()) { invalid = true; return@TextButton }
+            val records = mutableListOf(Measurement(id = initial?.id ?: 0, type = type, value1 = av, value2 = bv, unit = initial?.unit ?: unit, note = note, measuredAt = timestamp))
             if (type == "Давление" && pv != null) records += Measurement(type = "Пульс", value1 = pv, unit = "уд/мин", note = "Записан вместе с давлением", measuredAt = timestamp)
             onSave(records)
         } else { invalid = true }
@@ -522,6 +545,8 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
 
 @Composable private fun MedicinesScreen(items: List<Medicine>, intakes: List<MedicationIntake>, onSave: (Medicine) -> Unit, onDelete: (Long) -> Unit, onToggle: (Medicine) -> Unit, onTake: (Medicine) -> Unit) {
     var show by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<Medicine?>(null) }
+    var deleting by remember { mutableStateOf<Medicine?>(null) }
     val dayStart = java.util.Calendar.getInstance().apply { set(java.util.Calendar.HOUR_OF_DAY,0); set(java.util.Calendar.MINUTE,0); set(java.util.Calendar.SECOND,0); set(java.util.Calendar.MILLISECOND,0) }.timeInMillis
     val today = intakes.filter { it.takenAt >= dayStart }
     ScreenTitle("Препараты", "Список, схема и журнал фактического приёма")
@@ -531,41 +556,45 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
         val takenToday = today.count { it.medicineId == item.id }
         Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
             Column(Modifier.padding(13.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(item.name, fontWeight = FontWeight.Bold); Text(item.dose.ifBlank { "Дозировка не указана" }, color = Mint); if (item.schedule.isNotBlank()) Text("График: ${item.schedule}", color = Muted, fontSize = 11.sp); if (item.instructions.isNotBlank()) Text(item.instructions, color = Muted, fontSize = 12.sp) }; Switch(item.active, { onToggle(item) }); IconButton(onClick = { onDelete(item.id) }) { Icon(Icons.Default.Delete, "Удалить") } }
+                Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(item.name, fontWeight = FontWeight.Bold); Text(item.dose.ifBlank { "Дозировка не указана" }, color = Mint); if (item.schedule.isNotBlank()) Text("График: ${item.schedule}", color = Muted, fontSize = 11.sp); if (item.instructions.isNotBlank()) Text(item.instructions, color = Muted, fontSize = 12.sp) }; Switch(item.active, { onToggle(item) }); IconButton(onClick = { editing = item }) { Icon(Icons.Default.Edit, "Изменить препарат") }; IconButton(onClick = { deleting = item }) { Icon(Icons.Default.Delete, "Удалить") } }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text("Сегодня: $takenToday приём(ов)", color = Muted, fontSize = 11.sp, modifier = Modifier.weight(1f)); Button(onClick = { onTake(item) }, enabled = item.active) { Icon(Icons.Default.Check, null); Spacer(Modifier.width(5.dp)); Text("Отметить приём") } }
             }
         }
     } }
-    if (show) MedicineDialog(onDismiss = { show = false }, onSave = { onSave(it); show = false })
+    if (show || editing != null) MedicineDialog(initial = editing, onDismiss = { show = false; editing = null }, onSave = { onSave(it); show = false; editing = null })
+    deleting?.let { row -> ConfirmDelete("Удалить препарат «${row.name}»? История приёма сохранится.", { deleting = null }) { onDelete(row.id); deleting = null } }
 }
 
-@Composable private fun MedicineDialog(onDismiss: () -> Unit, onSave: (Medicine) -> Unit) {
-    var name by remember { mutableStateOf("") }; var dose by remember { mutableStateOf("") }; var instructions by remember { mutableStateOf("") }; var schedule by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Новый препарат") }, text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { OutlinedTextField(name, { name = it }, label = { Text("Название") }); OutlinedTextField(dose, { dose = it }, label = { Text("Дозировка") }); OutlinedTextField(schedule, { schedule = it }, label = { Text("Время приёма, например 08:00, 20:00") }); OutlinedTextField(instructions, { instructions = it }, label = { Text("Комментарий / схема") }) } }, confirmButton = { TextButton(onClick = { if (name.isNotBlank()) onSave(Medicine(name = name.trim(), dose = dose.trim(), instructions = instructions.trim(), schedule = schedule.trim())) }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
+@Composable private fun MedicineDialog(initial: Medicine?, onDismiss: () -> Unit, onSave: (Medicine) -> Unit) {
+    var name by remember { mutableStateOf(initial?.name.orEmpty()) }; var dose by remember { mutableStateOf(initial?.dose.orEmpty()) }; var instructions by remember { mutableStateOf(initial?.instructions.orEmpty()) }; var schedule by remember { mutableStateOf(initial?.schedule.orEmpty()) }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(if (initial == null) "Новый препарат" else "Изменить препарат") }, text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) { OutlinedTextField(name, { name = it }, label = { Text("Название") }); OutlinedTextField(dose, { dose = it }, label = { Text("Дозировка") }); OutlinedTextField(schedule, { schedule = it }, label = { Text("Время приёма, например 08:00, 20:00") }); OutlinedTextField(instructions, { instructions = it }, label = { Text("Комментарий / схема") }) } }, confirmButton = { TextButton(onClick = { if (name.isNotBlank()) onSave(Medicine(id = initial?.id ?: 0, active = initial?.active ?: true, name = name.trim(), dose = dose.trim(), instructions = instructions.trim(), schedule = schedule.trim())) }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
 }
 
 @Composable private fun RemindersScreen(items: List<Reminder>, onSave: (Reminder) -> Unit, onDelete: (Long) -> Unit, onToggle: (Reminder) -> Unit) {
     var show by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<Reminder?>(null) }
+    var deleting by remember { mutableStateOf<Reminder?>(null) }
     ScreenTitle("Напоминания", "Свои названия, время, дни недели или число месяца")
     Button(onClick = { show = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Создать напоминание") }
-    LazyColumn { items(items, key = { it.id }) { r -> Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = Panel)) { Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(r.title, fontWeight = FontWeight.Bold); Text(String.format(Locale.getDefault(), "%02d:%02d", r.hour, r.minute), color = Mint); Text(r.details, color = Muted, fontSize = 12.sp); Text(if (r.monthDay > 0) "Ежемесячно: ${r.monthDay}-го числа" else daysLabel(r.weekdaysMask), color = Muted, fontSize = 11.sp) }; Switch(r.enabled, { onToggle(r) }); IconButton(onClick = { onDelete(r.id) }) { Icon(Icons.Default.Delete, "Удалить") } } } } }
-    if (show) ReminderDialog(onDismiss = { show = false }, onSave = { onSave(it); show = false })
+    LazyColumn { items(items, key = { it.id }) { r -> Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = Panel)) { Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(r.title, fontWeight = FontWeight.Bold); Text(String.format(Locale.getDefault(), "%02d:%02d", r.hour, r.minute), color = Mint); Text(r.details, color = Muted, fontSize = 12.sp); Text(if (r.monthDay > 0) "Ежемесячно: ${r.monthDay}-го числа" else daysLabel(r.weekdaysMask), color = Muted, fontSize = 11.sp) }; Switch(r.enabled, { onToggle(r) }); IconButton(onClick = { editing = r }) { Icon(Icons.Default.Edit, "Изменить напоминание") }; IconButton(onClick = { deleting = r }) { Icon(Icons.Default.Delete, "Удалить") } } } } }
+    if (show || editing != null) ReminderDialog(initial = editing, onDismiss = { show = false; editing = null }, onSave = { onSave(it); show = false; editing = null })
+    deleting?.let { row -> ConfirmDelete("Удалить напоминание «${row.title}»?", { deleting = null }) { onDelete(row.id); deleting = null } }
 }
 private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"); return names.filterIndexed { i, _ -> mask and (1 shl i) != 0 }.joinToString(" · ").ifBlank { "Дни не выбраны" } }
-@Composable private fun ReminderDialog(onDismiss: () -> Unit, onSave: (Reminder) -> Unit) {
-    var title by remember { mutableStateOf("") }
-    var details by remember { mutableStateOf("") }
-    var hour by remember { mutableStateOf("09") }
-    var minute by remember { mutableStateOf("00") }
-    var mask by remember { mutableIntStateOf(127) }
-    var monthly by remember { mutableStateOf(false) }
-    var day by remember { mutableStateOf("1") }
+@Composable private fun ReminderDialog(initial: Reminder?, onDismiss: () -> Unit, onSave: (Reminder) -> Unit) {
+    var title by remember { mutableStateOf(initial?.title.orEmpty()) }
+    var details by remember { mutableStateOf(initial?.details.orEmpty()) }
+    var hour by remember { mutableStateOf(initial?.hour?.toString() ?: "09") }
+    var minute by remember { mutableStateOf(initial?.minute?.toString() ?: "00") }
+    var mask by remember { mutableIntStateOf(initial?.weekdaysMask ?: 127) }
+    var monthly by remember { mutableStateOf((initial?.monthDay ?: 0) > 0) }
+    var day by remember { mutableStateOf(initial?.monthDay?.takeIf { it > 0 }?.toString() ?: "1") }
     val h = hour.toIntOrNull()
     val min = minute.toIntOrNull()
     val date = day.toIntOrNull()
     val valid = title.isNotBlank() && h != null && h in 0..23 && min != null && min in 0..59 &&
         (if (monthly) date != null && date in 1..31 else mask != 0)
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Новое напоминание") }, text = {
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(if (initial == null) "Новое напоминание" else "Изменить напоминание") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             OutlinedTextField(title, { title = it.take(160) }, label = { Text("Название") }, singleLine = true)
             OutlinedTextField(details, { details = it.take(500) }, label = { Text("Описание") }, singleLine = true)
@@ -591,8 +620,12 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
             Text("Android может доставлять уведомления с задержкой из-за энергосбережения.", color = Muted, fontSize = 12.sp)
         }
     }, confirmButton = { TextButton(enabled = valid, onClick = {
-        onSave(Reminder(title = title.trim(), details = details.trim(), hour = requireNotNull(h), minute = requireNotNull(min), weekdaysMask = if (monthly) 127 else mask, monthDay = if (monthly) requireNotNull(date) else 0))
+        onSave(Reminder(id = initial?.id ?: 0, enabled = initial?.enabled ?: true, title = title.trim(), details = details.trim(), hour = requireNotNull(h), minute = requireNotNull(min), weekdaysMask = if (monthly) 127 else mask, monthDay = if (monthly) requireNotNull(date) else 0))
     }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
+}
+
+@Composable private fun ConfirmDelete(message: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Подтверждение удаления") }, text = { Text(message) }, confirmButton = { TextButton(onClick = onConfirm) { Text("Удалить", color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
 }
 
 @Composable private fun TrendChart(values: List<Double>) {

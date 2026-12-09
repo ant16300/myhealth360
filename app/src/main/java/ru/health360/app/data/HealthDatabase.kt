@@ -63,6 +63,10 @@ data class HealthDocument(
 @Dao interface HealthDao {
     @Query("SELECT * FROM measurements ORDER BY measuredAt DESC") fun measurements(): Flow<List<Measurement>>
     @Insert suspend fun addMeasurement(item: Measurement): Long
+    @Update suspend fun updateMeasurement(item: Measurement)
+    @Transaction suspend fun saveMeasurements(items: List<Measurement>) {
+        items.forEach { if (it.id == 0L) addMeasurement(it) else updateMeasurement(it) }
+    }
     @Delete suspend fun deleteMeasurement(item: Measurement)
     @Query("SELECT * FROM medicines ORDER BY name") fun medicines(): Flow<List<Medicine>>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveMedicine(item: Medicine): Long
