@@ -26,7 +26,7 @@ class DatabaseKeyEnvelopeTest {
             original = envelope.loadOrCreate(false)
             assertEquals(32, original.size)
             val encoded = file.readBytes()
-            assertEquals(77, encoded.size)
+            assertEquals(1 + 12 + 32 + 16, encoded.size)
             assertFalse(encoded.asList().windowed(32).any { it == original!!.asList() })
             loaded = DatabaseKeyEnvelope(file, alias).loadOrCreate(true)
             assertArrayEquals(original, loaded)
