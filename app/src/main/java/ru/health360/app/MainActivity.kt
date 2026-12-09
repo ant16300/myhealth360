@@ -118,6 +118,8 @@ class MainActivity : ComponentActivity() {
     var includeArchive by remember { mutableStateOf(true) }
     var passwordMode by remember { mutableStateOf<String?>(null) }
     var encryptedImport by remember { mutableStateOf<ByteArray?>(null) }
+    var streamUri by remember { mutableStateOf<Uri?>(null) }
+    var streamPrepared by remember { mutableStateOf<StreamArchive.Prepared?>(null) }
     var backupBusy by remember { mutableStateOf(false) }
     val exportBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val password = backupPassword
@@ -126,12 +128,8 @@ class MainActivity : ComponentActivity() {
             backupBusy = true
             runCatching {
                 val payload = dao.snapshotBackup()
-                val archive = if (includeArchive) ArchiveBackup.capture(context, dao.exportDocuments()) else null
-                withContext(Dispatchers.IO) {
-                    val bytes = BackupCodec.encrypt(Gson().toJson(payload.copy(formatVersion = if (archive != null) 2 else 1, archive = archive)), password)
-                    context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
-                        ?: error("Не удалось открыть файл для записи")
-                }
+                val archive = if (includeArchive) dao.exportDocuments() else null
+                StreamArchive.export(context, uri, payload, archive, password)
                 Toast.makeText(context, "Защищённая копия сохранена", Toast.LENGTH_LONG).show()
             }.onFailure { Toast.makeText(context, "Копия не создана: ${it.message ?: "ошибка записи"}", Toast.LENGTH_LONG).show() }
             backupBusy = false
@@ -216,6 +214,12 @@ class MainActivity : ComponentActivity() {
         if (uri != null) scope.launch {
             backupBusy = true
             runCatching {
+                val isStream = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { ChunkCipher.isNew(it) } ?: error("Не удалось прочитать файл")
+                }
+                if (isStream) {
+                    streamUri = uri; passwordMode = "import"
+                } else {
                 val bytes = withContext(Dispatchers.IO) {
                     context.contentResolver.openInputStream(uri)?.use { BackupCodec.readLimited(it) }
                         ?: error("Не удалось прочитать файл")
@@ -225,6 +229,7 @@ class MainActivity : ComponentActivity() {
                     passwordMode = "import"
                 } else {
                     pendingImportBackup = withContext(Dispatchers.Default) { BackupCodec.parse(bytes.toString(Charsets.UTF_8)) }
+                }
                 }
             }.onFailure { Toast.makeText(context, "Файл копии повреждён или не поддерживается", Toast.LENGTH_LONG).show() }
             backupBusy = false
@@ -318,7 +323,7 @@ class MainActivity : ComponentActivity() {
         val exporting = mode == "export"
         var withArchive by remember(mode) { mutableStateOf(true) }
         AlertDialog(
-            onDismissRequest = { passwordMode = null; encryptedImport = null },
+            onDismissRequest = { passwordMode = null; encryptedImport = null; streamUri = null },
             title = { Text(if (exporting) "Защитить резервную копию" else "Открыть резервную копию") },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(if (exporting) "Придумайте пароль от 8 символов. Без него восстановление невозможно." else "Введите пароль, заданный при создании копии.")
@@ -328,7 +333,7 @@ class MainActivity : ComponentActivity() {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(withArchive, { withArchive = it }); Text("Включить фото, PDF и текст анализов")
                     }
-                    if (withArchive) Text("До 8 МиБ вложений в одной копии. Если исходный документ недоступен, полная копия не будет создана.", color = Muted, fontSize = 12.sp)
+                    if (withArchive) Text("До 512 МиБ вложений, не более 100 МиБ на один файл. Если исходный документ недоступен, полная копия не будет создана.", color = Muted, fontSize = 12.sp)
                 }
             } },
             confirmButton = { TextButton(enabled = if (exporting) password.length >= 8 && password == confirmation else password.isNotEmpty(), onClick = {
@@ -339,39 +344,46 @@ class MainActivity : ComponentActivity() {
                     exportBackup.launch("moe-zdorovie-backup.mzbackup")
                 } else {
                     val bytes = encryptedImport
-                    encryptedImport = null
-                    if (bytes != null) scope.launch {
+                    val uri = streamUri
+                    encryptedImport = null; streamUri = null
+                    if (bytes != null || uri != null) scope.launch {
                         backupBusy = true
                         runCatching {
-                            pendingImportBackup = withContext(Dispatchers.Default) { BackupCodec.parse(BackupCodec.decrypt(bytes, password)) }
+                            if (uri != null) {
+                                val prepared = StreamArchive.prepare(context, uri, password)
+                                streamPrepared = prepared; pendingImportBackup = prepared.payload
+                            } else pendingImportBackup = withContext(Dispatchers.Default) { BackupCodec.parse(BackupCodec.decrypt(requireNotNull(bytes), password)) }
                         }.onFailure { Toast.makeText(context, "Неверный пароль или повреждённая копия. Выберите файл повторно.", Toast.LENGTH_LONG).show() }
                         backupBusy = false
                     }
                 }
             }) { Text(if (exporting) "Сохранить" else "Открыть") } },
-            dismissButton = { TextButton(onClick = { passwordMode = null; encryptedImport = null }) { Text("Отмена") } }
+            dismissButton = { TextButton(onClick = { passwordMode = null; encryptedImport = null; streamUri = null }) { Text("Отмена") } }
         )
     }
     pendingImportBackup?.let { payload ->
+        val staged = streamPrepared
+        val count = staged?.documents?.size ?: payload.archive?.size
+        fun discard() { pendingImportBackup = null; streamPrepared = null; staged?.let { scope.launch(Dispatchers.IO) { it.discard() } } }
         AlertDialog(
-            onDismissRequest = { pendingImportBackup = null },
+            onDismissRequest = { discard() },
             title = { Text("Восстановить резервную копию?") },
-            text = { Text("Текущие измерения (${measurements.size}), препараты (${medicines.size}), напоминания (${reminders.size}) и журнал приёма будут заменены данными из файла: ${payload.measurements.size} измерений, ${payload.medicines.size} препаратов, ${payload.reminders.size} напоминаний. " + if (payload.archive == null) "Архив не изменится." else "Архив будет заменён: ${payload.archive.size} документов. Перед восстановлением рекомендуется сохранить текущую копию.") },
+            text = { Text("Текущие измерения (${measurements.size}), препараты (${medicines.size}), напоминания (${reminders.size}) и журнал приёма будут заменены данными из файла: ${payload.measurements.size} измерений, ${payload.medicines.size} препаратов, ${payload.reminders.size} напоминаний. " + if (count == null) "Архив не изменится." else "Архив будет заменён: $count документов. Перед восстановлением рекомендуется сохранить текущую копию.") },
             confirmButton = { TextButton(onClick = {
-                pendingImportBackup = null
+                pendingImportBackup = null; streamPrepared = null
                 scope.launch {
                     backupBusy = true
                     runCatching {
                         val previousIds = dao.exportReminders().map { it.id }
-                        ArchiveBackup.restore(context, dao, payload)
+                        if (staged != null) StreamArchive.restore(context, dao, staged) else ArchiveBackup.restore(context, dao, payload)
                         previousIds.forEach { ReminderScheduler.cancel(context, it) }
                         ReminderScheduler.scheduleAll(context, dao.exportReminders())
-                        Toast.makeText(context, if (payload.archive == null) "Данные восстановлены. Архив не изменён." else "Данные и документы восстановлены.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, if (count == null) "Данные восстановлены. Архив не изменён." else "Данные и документы восстановлены.", Toast.LENGTH_LONG).show()
                     }.onFailure { Toast.makeText(context, "Ошибка восстановления: ${it.message}", Toast.LENGTH_LONG).show() }
                     backupBusy = false
                 }
             }) { Text("Заменить данные") } },
-            dismissButton = { TextButton(onClick = { pendingImportBackup = null }) { Text("Отмена") } }
+            dismissButton = { TextButton(onClick = { discard() }) { Text("Отмена") } }
         )
     }
 }
@@ -787,7 +799,7 @@ data class BackupPayload(
         }
         item {
             AboutInfoCard("Резервные копии и удаление данных",
-                "Рекомендуется регулярно создавать защищённую паролем резервную копию. Сохраните пароль отдельно: восстановить его невозможно. При создании полной копии можно включить фото, PDF и распознанный текст архива (до 8 МиБ вложений). Удаление приложения или очистка его данных может привести к удалению локальных записей. Экспортированные копии, документы и файлы, сохранённые в других приложениях или облачных хранилищах, необходимо удалять отдельно.")
+                "Рекомендуется регулярно создавать защищённую паролем резервную копию. Сохраните пароль отдельно: восстановить его невозможно. При создании полной копии можно включить фото, PDF и распознанный текст архива (до 512 МиБ вложений). Удаление приложения или очистка его данных может привести к удалению локальных записей. Экспортированные копии, документы и файлы, сохранённые в других приложениях или облачных хранилищах, необходимо удалять отдельно.")
         }
         item {
             AboutInfoCard("Разрешения",
