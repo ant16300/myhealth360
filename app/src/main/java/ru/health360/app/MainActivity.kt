@@ -171,7 +171,7 @@ class MainActivity : ComponentActivity() {
                     append("Дата и время;Показатель;Значение 1;Значение 2;Единица;Заметка\r\n")
                     rows.forEach { row ->
                         val fields = listOf(dateTime(row.measuredAt), row.type, fmt(row.value1), row.value2?.let(::fmt).orEmpty(), row.unit, row.note)
-                        append(fields.joinToString(";") { csvEscape(it) }).append("\r\n")
+                        append(fields.mapIndexed { i, field -> CsvFields.escape(field, spreadsheetSafe = i !in 2..3) }.joinToString(";")).append("\r\n")
                     }
                 }
                 context.contentResolver.openOutputStream(uri)?.use { output ->
@@ -316,7 +316,16 @@ class MainActivity : ComponentActivity() {
                 2 -> MedicinesScreen(medicines, intakes, onSave = { scope.launch { dao.saveMedicine(it) } }, onDelete = { scope.launch { dao.deleteMedicine(it) } }, onToggle = { scope.launch { dao.saveMedicine(it.copy(active = !it.active)) } }, onTake = { med -> scope.launch { dao.addIntake(MedicationIntake(medicineId = med.id, medicineName = med.name, dose = med.dose)) } })
                 3 -> RemindersScreen(reminders, notificationsEnabled = notificationsEnabled, onRequestNotifications = requestNotifications, onSave = { scope.launch { dao.saveReminder(it) } }, onDelete = { id -> scope.launch { dao.deleteReminder(id); ReminderScheduler.cancel(context, id) } }, onToggle = { scope.launch { dao.saveReminder(it.copy(enabled = !it.enabled)) } })
                 4 -> AnalyticsScreen(measurements, intakes, dao, onExport = { if (!backupBusy) passwordMode = "export" }, onImport = { if (!backupBusy) importBackup.launch(arrayOf("*/*")) }, onPdf = { days -> if (!reportBusy) { reportDays = days; reportOptions = true } }, onCsv = { exportCsv.launch("health360-measurements.csv") })
-                5 -> ArchiveScreen(documents, busy = documentBusy || backupBusy, onAdd = { addDocument.launch(arrayOf("application/pdf", "image/*")) }, onOpen = { uri -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(uri), "*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }.onFailure { Toast.makeText(context, "Не найдено приложение для открытия файла", Toast.LENGTH_LONG).show() } }, onDelete = { id -> scope.launch { val old = dao.exportDocuments().firstOrNull { it.id == id }; dao.deleteDocument(id); old?.let { ArchiveBackup.deleteOwned(context, it.uri) } } })
+                5 -> ArchiveScreen(documents, busy = documentBusy || backupBusy, onAdd = { addDocument.launch(arrayOf("application/pdf", "image/*")) }, onOpen = { doc -> runCatching {
+                    val uri = Uri.parse(doc.uri)
+                    require(uri.scheme == "content")
+                    val mime = context.contentResolver.getType(uri)?.takeIf { it != "application/octet-stream" } ?: doc.mimeType
+                    val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).apply {
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        clipData = android.content.ClipData.newRawUri("Медицинский документ", uri)
+                    }
+                    context.startActivity(Intent.createChooser(intent, "Открыть документ"))
+                }.onFailure { Toast.makeText(context, "Не удалось открыть документ. Проверьте доступность файла и наличие приложения для просмотра.", Toast.LENGTH_LONG).show() } }, onDelete = { id -> scope.launch { val old = dao.exportDocuments().firstOrNull { it.id == id }; dao.deleteDocument(id); old?.let { ArchiveBackup.deleteOwned(context, it.uri) } } })
                 6 -> LabPhotoScreen(dao)
                 7 -> LocalHealthAssistantScreen(measurements, medicines, reminders, intakes)
                 else -> AboutAppScreen(version = packageInfo.versionName ?: "—", updateEnabled = updateEnabled, onUpdateEnabled = { updateEnabled = it; updatePrefs.edit().putBoolean("enabled", it).apply() }, updateStatus = updateStatus, checking = checkingUpdate, updateTag = updateTag, onCheck = { scope.launch { checkRelease(true) } }, onErase = {
@@ -430,10 +439,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private fun csvEscape(value: String): String {
-    val safe = if (value.trimStart().firstOrNull() in listOf('=', '+', '-', '@', '\t', '\r')) "'$value" else value
-    return "\"${safe.replace("\"", "\"\"")}\""
-}
+
 
 
 @Composable private fun ScreenTitle(title: String, subtitle: String) {
@@ -812,7 +818,7 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
     }
 }
 
-@Composable private fun ArchiveScreen(items: List<HealthDocument>, busy: Boolean, onAdd: () -> Unit, onOpen: (String) -> Unit, onDelete: (Long) -> Unit) {
+@Composable private fun ArchiveScreen(items: List<HealthDocument>, busy: Boolean, onAdd: () -> Unit, onOpen: (HealthDocument) -> Unit, onDelete: (Long) -> Unit) {
     var deleting by remember { mutableStateOf<HealthDocument?>(null) }
     var details by remember { mutableStateOf<HealthDocument?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -831,7 +837,7 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
                         Text(dateTime(doc.addedAt), color = Muted, fontSize = 11.sp)
                         Text(if (owned) "Копия в архиве" else "Ссылка на исходный файл", color = Muted, fontSize = 11.sp)
                     }
-                    IconButton(onClick = { onOpen(doc.uri) }) { Icon(Icons.Default.OpenInNew, "Открыть документ") }
+                    IconButton(onClick = { onOpen(doc) }) { Icon(Icons.Default.OpenInNew, "Открыть документ") }
                     IconButton(enabled = !busy, onClick = { deleting = doc }) { Icon(Icons.Default.Delete, "Удалить документ") }
                 }
                 if (doc.note.isNotBlank()) TextButton(onClick = { details = doc }) { Text("Посмотреть текст и заметки") }
