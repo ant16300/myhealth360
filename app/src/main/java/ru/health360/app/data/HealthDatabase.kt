@@ -35,7 +35,8 @@ data class Reminder(
     val hour: Int,
     val minute: Int,
     val weekdaysMask: Int = 127,
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    @ColumnInfo(defaultValue = "0") val monthDay: Int = 0
 )
 
 
@@ -99,7 +100,7 @@ data class HealthDocument(
     @Query("SELECT * FROM reminders ORDER BY hour, minute") suspend fun exportReminders(): List<Reminder>
 }
 
-@Database(entities = [Measurement::class, Medicine::class, Reminder::class, MedicationIntake::class, HealthDocument::class], version = 2, exportSchema = true)
+@Database(entities = [Measurement::class, Medicine::class, Reminder::class, MedicationIntake::class, HealthDocument::class], version = 3, exportSchema = true)
 abstract class HealthDatabase : RoomDatabase() {
     abstract fun dao(): HealthDao
     companion object {
@@ -113,9 +114,14 @@ abstract class HealthDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_health_documents_addedAt ON health_documents(addedAt)")
             }
         }
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE reminders ADD COLUMN monthDay INTEGER NOT NULL DEFAULT 0")
+            }
+        }
         @Volatile private var INSTANCE: HealthDatabase? = null
         fun get(context: Context): HealthDatabase = INSTANCE ?: synchronized(this) {
-            INSTANCE ?: Room.databaseBuilder(context.applicationContext, HealthDatabase::class.java, "health360.db").addMigrations(MIGRATION_1_2).build().also { INSTANCE = it }
+            INSTANCE ?: Room.databaseBuilder(context.applicationContext, HealthDatabase::class.java, "health360.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { INSTANCE = it }
         }
     }
 }

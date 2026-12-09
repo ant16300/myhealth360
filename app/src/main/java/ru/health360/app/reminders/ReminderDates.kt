@@ -1,0 +1,29 @@
+package ru.health360.app.reminders
+
+import java.time.ZonedDateTime
+import java.time.YearMonth
+
+object ReminderDates {
+    fun next(now: ZonedDateTime, hour: Int, minute: Int, weekdays: Int, monthDay: Int): ZonedDateTime? {
+        if (hour !in 0..23 || minute !in 0..59 || monthDay !in 0..31) return null
+        if (monthDay > 0) {
+            for (offset in 0L..1L) {
+                val month = YearMonth.from(now).plusMonths(offset)
+                val date = month.atDay(minOf(monthDay, month.lengthOfMonth()))
+                val target = date.atTime(hour, minute).atZone(now.zone)
+                if (target.isAfter(now)) return target
+            }
+        } else {
+            for (offset in 0L..7L) {
+                val date = now.toLocalDate().plusDays(offset)
+                if (weekdays and (1 shl (date.dayOfWeek.value - 1)) == 0) continue
+                val target = date.atTime(hour, minute).atZone(now.zone)
+                if (target.isAfter(now)) return target
+            }
+        }
+        return null
+    }
+    fun matchesDay(now: ZonedDateTime, weekdays: Int, monthDay: Int): Boolean =
+        if (monthDay in 1..31) now.dayOfMonth == minOf(monthDay, now.toLocalDate().lengthOfMonth())
+        else monthDay == 0 && weekdays and (1 shl (now.dayOfWeek.value - 1)) != 0
+}

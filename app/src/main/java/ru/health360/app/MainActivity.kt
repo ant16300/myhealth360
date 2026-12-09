@@ -502,21 +502,53 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
 
 @Composable private fun RemindersScreen(items: List<Reminder>, onSave: (Reminder) -> Unit, onDelete: (Long) -> Unit, onToggle: (Reminder) -> Unit) {
     var show by remember { mutableStateOf(false) }
-    ScreenTitle("Напоминания", "Свободные названия, время и выбор дней недели")
+    ScreenTitle("Напоминания", "Свои названия, время, дни недели или число месяца")
     Button(onClick = { show = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Создать напоминание") }
-    LazyColumn { items(items, key = { it.id }) { r -> Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = Panel)) { Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(r.title, fontWeight = FontWeight.Bold); Text(String.format(Locale.getDefault(), "%02d:%02d", r.hour, r.minute), color = Mint); Text(r.details, color = Muted, fontSize = 12.sp); Text(daysLabel(r.weekdaysMask), color = Muted, fontSize = 11.sp) }; Switch(r.enabled, { onToggle(r) }); IconButton(onClick = { onDelete(r.id) }) { Icon(Icons.Default.Delete, "Удалить") } } } } }
+    LazyColumn { items(items, key = { it.id }) { r -> Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = Panel)) { Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(r.title, fontWeight = FontWeight.Bold); Text(String.format(Locale.getDefault(), "%02d:%02d", r.hour, r.minute), color = Mint); Text(r.details, color = Muted, fontSize = 12.sp); Text(if (r.monthDay > 0) "Ежемесячно: ${r.monthDay}-го числа" else daysLabel(r.weekdaysMask), color = Muted, fontSize = 11.sp) }; Switch(r.enabled, { onToggle(r) }); IconButton(onClick = { onDelete(r.id) }) { Icon(Icons.Default.Delete, "Удалить") } } } } }
     if (show) ReminderDialog(onDismiss = { show = false }, onSave = { onSave(it); show = false })
 }
 private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"); return names.filterIndexed { i, _ -> mask and (1 shl i) != 0 }.joinToString(" · ").ifBlank { "Дни не выбраны" } }
 @Composable private fun ReminderDialog(onDismiss: () -> Unit, onSave: (Reminder) -> Unit) {
-    var title by remember { mutableStateOf("") }; var details by remember { mutableStateOf("") }; var hour by remember { mutableStateOf("09") }; var minute by remember { mutableStateOf("00") }; var mask by remember { mutableIntStateOf(127) }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Новое напоминание") }, text = { Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        OutlinedTextField(title, { title = it }, label = { Text("Название") }, singleLine = true)
-        OutlinedTextField(details, { details = it }, label = { Text("Описание") }, singleLine = true)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedTextField(hour, { hour = it.take(2).filter(Char::isDigit) }, label = { Text("Часы") }, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)); OutlinedTextField(minute, { minute = it.take(2).filter(Char::isDigit) }, label = { Text("Минуты") }, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)) }
-        Text("Повторять в дни:", color = Mint, fontWeight = FontWeight.SemiBold)
-        listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс").forEachIndexed { i, day -> Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(mask and (1 shl i) != 0, { mask = if (it) mask or (1 shl i) else mask and (1 shl i).inv() }); Text(day) } }
-    } }, confirmButton = { TextButton(onClick = { val h = hour.toIntOrNull(); val m = minute.toIntOrNull(); if (title.isNotBlank() && h != null && m != null && h in 0..23 && m in 0..59 && mask != 0) onSave(Reminder(title = title.trim(), details = details.trim(), hour = h, minute = m, weekdaysMask = mask)) }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
+    var title by remember { mutableStateOf("") }
+    var details by remember { mutableStateOf("") }
+    var hour by remember { mutableStateOf("09") }
+    var minute by remember { mutableStateOf("00") }
+    var mask by remember { mutableIntStateOf(127) }
+    var monthly by remember { mutableStateOf(false) }
+    var day by remember { mutableStateOf("1") }
+    val h = hour.toIntOrNull()
+    val min = minute.toIntOrNull()
+    val date = day.toIntOrNull()
+    val valid = title.isNotBlank() && h != null && h in 0..23 && min != null && min in 0..59 &&
+        (if (monthly) date != null && date in 1..31 else mask != 0)
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Новое напоминание") }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            OutlinedTextField(title, { title = it.take(160) }, label = { Text("Название") }, singleLine = true)
+            OutlinedTextField(details, { details = it.take(500) }, label = { Text("Описание") }, singleLine = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(hour, { hour = it.take(2).filter(Char::isDigit) }, label = { Text("Часы") }, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), isError = h == null || h !in 0..23)
+                OutlinedTextField(minute, { minute = it.take(2).filter(Char::isDigit) }, label = { Text("Минуты") }, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), isError = min == null || min !in 0..59)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(selected = !monthly, onClick = { monthly = false }, label = { Text("По неделям") })
+                FilterChip(selected = monthly, onClick = { monthly = true }, label = { Text("Ежемесячно") })
+            }
+            if (monthly) {
+                OutlinedTextField(day, { day = it.take(2).filter(Char::isDigit) }, label = { Text("Число месяца (1–31)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), isError = date == null || date !in 1..31, singleLine = true)
+                Text("Если такого числа нет, напоминание придёт в последний день месяца.", color = Muted, fontSize = 12.sp)
+            } else {
+                listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс").forEachIndexed { i, label ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(mask and (1 shl i) != 0, { mask = if (it) mask or (1 shl i) else mask and (1 shl i).inv() })
+                        Text(label)
+                    }
+                }
+            }
+            Text("Android может доставлять уведомления с задержкой из-за энергосбережения.", color = Muted, fontSize = 12.sp)
+        }
+    }, confirmButton = { TextButton(enabled = valid, onClick = {
+        onSave(Reminder(title = title.trim(), details = details.trim(), hour = requireNotNull(h), minute = requireNotNull(min), weekdaysMask = if (monthly) 127 else mask, monthDay = if (monthly) requireNotNull(date) else 0))
+    }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
 }
 
 @Composable private fun TrendChart(values: List<Double>) {

@@ -16,13 +16,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import ru.health360.app.data.HealthDatabase
 import ru.health360.app.data.Reminder
-import java.util.Calendar
+import java.time.ZonedDateTime
 
 object ReminderScheduler {
     fun scheduleAll(context: Context, reminders: List<Reminder>) {
         reminders.forEach { reminder ->
             cancel(context, reminder.id)
-            if (reminder.enabled && reminder.weekdaysMask != 0) scheduleNext(context, reminder)
+            if (reminder.enabled) scheduleNext(context, reminder)
         }
     }
     fun cancel(context: Context, id: Long) {
@@ -31,25 +31,15 @@ object ReminderScheduler {
         (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).cancel(pending)
     }
     fun scheduleNext(context: Context, reminder: Reminder) {
-        if (!reminder.enabled || reminder.weekdaysMask == 0) return
-        val now = Calendar.getInstance()
-        val target = Calendar.getInstance().apply { set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0); set(Calendar.HOUR_OF_DAY, reminder.hour); set(Calendar.MINUTE, reminder.minute) }
-        var found = false
-        for (offset in 0..7) {
-            target.timeInMillis = now.timeInMillis
-            target.add(Calendar.DAY_OF_YEAR, offset)
-            target.set(Calendar.HOUR_OF_DAY, reminder.hour); target.set(Calendar.MINUTE, reminder.minute); target.set(Calendar.SECOND, 0); target.set(Calendar.MILLISECOND, 0)
-            val dayBit = 1 shl ((target.get(Calendar.DAY_OF_WEEK) + 5) % 7)
-            if ((reminder.weekdaysMask and dayBit) != 0 && target.timeInMillis > now.timeInMillis) { found = true; break }
-        }
-        if (!found) return
+        if (!reminder.enabled) return
+        val target = ReminderDates.next(ZonedDateTime.now(), reminder.hour, reminder.minute, reminder.weekdaysMask, reminder.monthDay) ?: return
         val intent = Intent(context, ReminderReceiver::class.java).apply {
             putExtra("id", reminder.id); putExtra("title", reminder.title); putExtra("details", reminder.details)
             putExtra("hour", reminder.hour); putExtra("minute", reminder.minute); putExtra("mask", reminder.weekdaysMask)
         }
         val pending = PendingIntent.getBroadcast(context, reminder.id.toInt(), intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target.timeInMillis, pending)
+        alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target.toInstant().toEpochMilli(), pending)
     }
 }
 
@@ -62,10 +52,9 @@ class ReminderReceiver : BroadcastReceiver() {
             try {
                 // Always use the current DB entry, not stale extras from an old alarm.
                 val reminder = HealthDatabase.get(context).dao().reminderById(id) ?: return@launch
-                if (!reminder.enabled || reminder.weekdaysMask == 0) return@launch
-                val now = Calendar.getInstance()
-                val dayBit = 1 shl ((now.get(Calendar.DAY_OF_WEEK) + 5) % 7)
-                if ((reminder.weekdaysMask and dayBit) != 0 &&
+                if (!reminder.enabled) return@launch
+                val now = ZonedDateTime.now()
+                if (ReminderDates.matchesDay(now, reminder.weekdaysMask, reminder.monthDay) &&
                     reminder.hour == intent.getIntExtra("hour", -1) &&
                     reminder.minute == intent.getIntExtra("minute", -1)) {
                     val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
