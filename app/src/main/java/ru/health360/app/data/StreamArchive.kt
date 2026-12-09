@@ -26,6 +26,12 @@ internal object StreamArchive {
     data class Prepared(val payload: BackupPayload, val documents: List<Staged>?, val directory: File) {
         fun discard() { directory.deleteRecursively() }
     }
+    suspend fun removeAbandonedStaging(context: Context) = withContext(Dispatchers.IO) {
+        val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+        context.cacheDir.listFiles()?.filter { it.isDirectory && it.name.matches(Regex("restore-[0-9a-f-]{36}")) && it.lastModified() < cutoff }
+            ?.forEach { it.deleteRecursively() }
+        Unit
+    }
     private fun validate(m: Metadata) {
         require(m.title.isNotBlank() && m.title.length <= 1024 && m.note.length <= 1_000_000)
         require(m.addedAt > 0 && m.mimeType in extensions)

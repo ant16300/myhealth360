@@ -110,6 +110,7 @@ class MainActivity : ComponentActivity() {
         catch (_: Exception) { updateStatus = "Не удалось проверить обновления. Попробуйте позже." }
         finally { checkingUpdate = false }
     }
+    LaunchedEffect(Unit) { StreamArchive.removeAbandonedStaging(context) }
     LaunchedEffect(updateEnabled) { if (updateEnabled) checkRelease(false) }
     LaunchedEffect(reminders) { ReminderScheduler.scheduleAll(context, reminders) }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }

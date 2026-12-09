@@ -57,3 +57,7 @@ phase check
 # Verify the new full-archive backup on the candidate only.
 adb shell am instrument -w -e class ru.health360.app.ArchiveRestoreTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/archive.log"
 grep -F 'OK (1 test)' "$root/archive.log"
+
+# Verify that a streamed encrypted backup can restore documents larger than the previous limit.
+adb shell am instrument -w -e class ru.health360.app.StreamArchiveTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/stream-archive.log"
+grep -F 'OK (1 test)' "$root/stream-archive.log"
