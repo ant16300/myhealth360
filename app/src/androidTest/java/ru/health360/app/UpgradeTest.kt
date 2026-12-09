@@ -26,7 +26,7 @@ class UpgradeTest {
     private val device = UiDevice.getInstance(instrumentation)
     private val args = InstrumentationRegistry.getArguments()
     private val filename = "health360-upgrade-fixture.png"
-    private val note = "CI synthetic measurement 1.7.5"
+    private val note = "CI synthetic measurement " + (args.getString("baselineVersion") ?: "1.7.5")
 
     private fun text(label: String, wait: Long = 12_000): UiObject2? =
         device.wait(Until.findObject(By.text(label)), wait)
