@@ -33,3 +33,24 @@ https://github.com/google/j2objc
 https://github.com/square/okio
 https://github.com/JetBrains/java-annotations
 https://github.com/jspecify/jspecify
+
+## Дополнительный аудит SQLCipher 4.21.0
+
+Официальная страница Community Edition подтверждает, что net.zetetic:sqlcipher-android:4.21.0 доступна без коммерческой подписки. BSD-style требует доступной пользователю атрибуции и полного текста лицензии; перечень интегрированных компонентов и применимых лицензий нужно сверить с конкретным AAR. До включения в финальный APK добавить точные тексты лицензий SQLCipher и криптографического провайдера, проверить NOTICE и отразить использование в офлайн-экране лицензий. Не подменять аудит лицензий проверкой работоспособности. Источники:
+- https://www.zetetic.net/sqlcipher/sqlcipher-for-android-community/
+- https://www.zetetic.net/sqlcipher/license/
+- https://www.zetetic.net/sqlcipher/community/
+
+Проверки чистой установки зашифрованного кандидата на AOSP API 26, 34, 36 (run 48419873927) успешны. Это техническая совместимость, а не правовое заключение. Внутренний лимит APK по решению автора — 200 МБ; веса моделей отдельно.
+
+### LibTomCrypt: точный источник лицензии
+
+Документация SQLCipher Android описывает LibTomCrypt как криптографический провайдер по умолчанию. В дереве исходников Android v4.21.0 зафиксированы подмодули `sqlcipher/libtomcrypt` @ `476a9579ae94f32b9ea9e2747bfb04b302370259` и `sqlcipher/sqlcipher` @ `367f8d64f4252a7c1dd478a56ebe4b31c66b1867`. Проверен файл LICENSE LibTomCrypt, Git blob `c4afbc6b5bc12b27358707f95de1407474ec67bd`; оригинал сохранён в `license-review/LibTomCrypt.txt`. Исходник предоставляет выбор условий, включая public domain. До выпуска подтвердить фактический провайдер именно в AAR посредством `PRAGMA cipher_provider` и `PRAGMA cipher_provider_version` на устройстве, затем добавить применимый текст в офлайн-экран. Нельзя считать проверку исходников доказательством состава бинарного пакета.
+
+Источник: https://github.com/sqlcipher/libtomcrypt/blob/476a9579ae94f32b9ea9e2747bfb04b302370259/LICENSE
+
+## Дополнительные подтверждённые результаты
+
+Actions 48421995104: подписанный кандидат b821af2e51c1ed231f092bf6e6af53a5ab9edad8 — 53 978 386 байт (53,98 МБ), сертификаты совпадают с 1.7.5/1.7.6, обе установки обновления успешны, все проверенные arm64-v8a/x86_64 ELF PT_LOAD имеют выравнивание 16 КиБ. Actions 48421995108 (#167): обе инструментальные миграции успешны. Эти проверки не относятся к более позднему адаптеру Room и не подтверждают точность Qwen. Проект обновлённой политики находится в `review-drafts/PRIVACY-encrypted.md`; публиковать только после сверки с итоговым APK.
+
+Фактический провайдер подтверждён в Actions 48422380938: SQLCipher 4.21.0 community; libtomcrypt 1.18.2. Оригинальный текст лицензии включён в assets/licenses/LibTomCrypt.txt, выбраны условия public domain. Проверки полного APK ещё не закончены.
