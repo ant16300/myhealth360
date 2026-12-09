@@ -1,0 +1,28 @@
+name: Resolved artifact license evidence
+on:
+  push:
+    branches: [prep/health-2.0-license-evidence]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36'
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew --no-daemon -I ci/license-evidence.init.gradle :app:collectReleaseLicenseInputs
+      - run: python3 ci/collect-license-evidence.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: resolved-license-evidence
+          path: license-evidence/
+          if-no-files-found: error

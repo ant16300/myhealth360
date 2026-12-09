@@ -1,0 +1,16 @@
+// Evidence collection only. No dependency or production build changes.
+gradle.projectsEvaluated {
+    def app = gradle.rootProject.findProject(':app')
+    app.tasks.register('collectReleaseLicenseInputs') {
+        doLast {
+            def output = new File(gradle.rootProject.projectDir, 'license-inputs.tsv')
+            def cfg = app.configurations.getByName('releaseRuntimeClasspath')
+            def artifacts = cfg.resolvedConfiguration.resolvedArtifacts.sort { it.moduleVersion.id.toString() + ':' + it.name }
+            output.withWriter('UTF-8') { writer ->
+                artifacts.each { artifact ->
+                    writer.writeLine(artifact.moduleVersion.id.toString() + '\t' + artifact.file.absolutePath)
+                }
+            }
+        }
+    }
+}
