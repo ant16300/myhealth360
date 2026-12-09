@@ -13,4 +13,4 @@
 
 • SQLCipher for Android Community Edition 4.21.0 — BSD-style. Copyright (c) 2008-2023, ZETETIC LLC. Полный текст: SQLCipher-Android.txt; https://github.com/sqlcipher/sqlcipher-android/blob/v4.21.0/LICENSE .
 • SQLCipher core v4.21.0 — BSD-style. Copyright (c) 2025, ZETETIC LLC. Полный текст: SQLCipher-Core.txt; https://github.com/sqlcipher/sqlcipher/blob/v4.21.0/LICENSE.md .
-• Лицензии криптографического провайдера и дополнительных компонентов конкретного AAR ещё необходимо сверить перед выпуском. https://www.zetetic.net/sqlcipher/license/
+• LibTomCrypt 1.18.2 — используемый криптографический провайдер SQLCipher, подтверждённый инструментальным тестом. Выбраны условия public domain из оригинальной двойной лицензии. Точный текст: LibTomCrypt.txt. Исходная ревизия 476a9579ae94f32b9ea9e2747bfb04b302370259; https://github.com/sqlcipher/libtomcrypt . Дополнительные компоненты и NOTICE окончательного APK ещё необходимо сверить.

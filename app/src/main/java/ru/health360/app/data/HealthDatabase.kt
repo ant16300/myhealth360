@@ -151,7 +151,7 @@ abstract class HealthDatabase : RoomDatabase() {
             var room: HealthDatabase? = null
             try {
                 room = Room.databaseBuilder(context, HealthDatabase::class.java, name)
-                    .openHelperFactory(net.zetetic.database.sqlcipher.SupportOpenHelperFactory(key.copyOf(), null, false, 1))
+                    .openHelperFactory(PreservingCipherFactory(key))
                     .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                 val opened = room.openHelper.writableDatabase
