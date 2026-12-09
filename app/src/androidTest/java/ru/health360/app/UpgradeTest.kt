@@ -90,6 +90,10 @@ class UpgradeTest {
                 val header = encrypted.inputStream().use { input -> ByteArray(16).also { assertEquals(16,input.read(it)) } }
                 assertFalse(header.contentEquals("SQLite format 3\u0000".toByteArray()))
                 assertTrue(java.io.File(ctx.noBackupFilesDir,"diary-db/committed").isFile)
+                val legacy = ctx.getDatabasePath("health360.db")
+                for (suffix in listOf("", "-wal", "-shm", "-journal")) {
+                    assertFalse("Legacy plaintext diary remains: $suffix", java.io.File(legacy.path + suffix).exists())
+                }
             }
             else -> error("Specify seed or check")
         }
