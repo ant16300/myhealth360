@@ -43,6 +43,8 @@ jobs:
         run: ./gradlew --no-daemon :app:testDebugUnitTest
       - name: Build debug APK for device testing only
         run: ./gradlew --no-daemon assembleDebug
+      - name: Check APK size and separate model distribution
+        run: python3 ci/check-apk-size.py app/build/outputs/apk/debug/app-debug.apk | tee license-audit/apk-size.txt
       - name: Audit APK contents and requested permissions
         run: |
           python3 - <<'PY'
@@ -114,6 +116,9 @@ jobs:
           export RELEASE_KEYSTORE_PATH="$RUNNER_TEMP/moezdorovie-release.jks"
           keytool -list -keystore "$RELEASE_KEYSTORE_PATH" -storetype JKS -storepass "$RELEASE_STORE_PASSWORD" -alias "$RELEASE_KEY_ALIAS" >/dev/null
           ./gradlew --no-daemon assembleRelease
+      - name: Check signed APK size
+        if: steps.release_signing.outputs.configured == 'true'
+        run: python3 ci/check-apk-size.py app/build/outputs/apk/release/app-release.apk
       - name: Verify production release signature
         if: steps.release_signing.outputs.configured == 'true'
         run: |
