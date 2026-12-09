@@ -3,7 +3,7 @@ run-name: Моё здоровье — сборка Android
 on:
   workflow_dispatch:
   push:
-    branches: [main, prep/health-native-project, prep/health-2.0, prep/health-2.0-encrypted-cleanup]
+    branches: [main, prep/health-native-project, prep/health-2.0, prep/health-2.0-encrypted-licenses]
 permissions:
   contents: read
 concurrency:
@@ -72,7 +72,7 @@ jobs:
         run: |
           unzip -Z1 app/build/outputs/apk/debug/app-debug.apk > license-audit/apk-entries.txt
           grep -E '^lib/|^assets/licenses/|^META-INF/.*(LICENSE|NOTICE)' license-audit/apk-entries.txt > license-audit/packaged-notices-and-native-libraries.txt
-          for name in Components Apache-2.0 Tesseract Leptonica libpng IJG-libjpeg; do
+          for name in Components Apache-2.0 Tesseract Leptonica libpng IJG-libjpeg SQLCipher-Android SQLCipher-Core; do
             grep -Fx "assets/licenses/$name.txt" license-audit/apk-entries.txt
           done
       - uses: actions/upload-artifact@v4
