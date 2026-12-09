@@ -15,6 +15,9 @@ import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class DatabaseCipherMigrationTest {
+    private suspend fun <T> HealthDatabase.withDatabase(block: suspend (HealthDatabase) -> T): T =
+        try { block(this) } finally { close() }
+
     @Test fun interruptedExportCanResumeAndCommittedDataNeverFallsBack() = runBlocking {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val id = UUID.randomUUID().toString()
@@ -29,7 +32,7 @@ class DatabaseCipherMigrationTest {
         var key: ByteArray? = null
         try {
             val sample = Measurement(id=42, type="Пульс", value1=72.0, unit="уд/мин", note="синтетический пример")
-            Room.databaseBuilder(ctx,HealthDatabase::class.java,srcName).build().use { db ->
+            Room.databaseBuilder(ctx,HealthDatabase::class.java,srcName).build().withDatabase { db ->
                 db.dao().addMeasurement(sample)
                 db.dao().saveReminder(Reminder(id=9,title="Тест",hour=10,minute=0,monthDay=20))
             }
@@ -38,7 +41,7 @@ class DatabaseCipherMigrationTest {
             }.isFailure)
             assertFalse(dst.exists())
             assertTrue(pending.exists())
-            Room.databaseBuilder(ctx,HealthDatabase::class.java,srcName).build().use { db ->
+            Room.databaseBuilder(ctx,HealthDatabase::class.java,srcName).build().withDatabase { db ->
                 assertEquals(listOf(sample),db.dao().exportMeasurements())
             }
             key = DatabaseCipherMigration.prepare(src,dst,envelope)
@@ -46,7 +49,7 @@ class DatabaseCipherMigrationTest {
             assertFalse(pending.exists())
             assertTrue(src.exists())
             Room.databaseBuilder(ctx,HealthDatabase::class.java,dstName)
-                .openHelperFactory(SupportOpenHelperFactory(key.copyOf())).build().use { db ->
+                .openHelperFactory(SupportOpenHelperFactory(key.copyOf())).build().withDatabase { db ->
                     assertEquals(listOf(sample),db.dao().exportMeasurements())
                     assertEquals(20,db.dao().exportReminders().single().monthDay)
                     db.dao().addMeasurement(sample.copy(id=0,value1=75.0))
@@ -54,7 +57,7 @@ class DatabaseCipherMigrationTest {
             val restartKey = DatabaseCipherMigration.prepare(src,dst,envelope)
             try {
                 Room.databaseBuilder(ctx,HealthDatabase::class.java,dstName)
-                    .openHelperFactory(SupportOpenHelperFactory(restartKey.copyOf())).build().use { db ->
+                    .openHelperFactory(SupportOpenHelperFactory(restartKey.copyOf())).build().withDatabase { db ->
                         assertEquals(2,db.dao().exportMeasurements().size)
                     }
             } finally { restartKey.fill(0) }
