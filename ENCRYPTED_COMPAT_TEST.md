@@ -1,0 +1,2 @@
+# Compatibility test scope
+Fresh disposable x86_64 AOSP emulators, API 26, 34 and 36. Tests first encrypted diary creation, synthetic row persistence across separate instrumentation invocations, bundled OCR, APK size. No production data. Not a real ARM64 device test, not an Android 17 test, not a network traffic audit. Do not claim compatibility until CI succeeds.
