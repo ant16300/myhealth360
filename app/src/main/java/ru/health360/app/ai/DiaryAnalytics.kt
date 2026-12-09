@@ -16,6 +16,8 @@ internal class DiaryAnalytics(private val now: Long = System.currentTimeMillis()
         val days = Regex("""(\d{1,4})\s*(?:дней|дня|день|суток)""").find(q)?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(1,3650)
             ?: when {
                 "сегодня" in q || "сутки" in q -> 1
+                "две недели" in q || "2 недели" in q -> 14
+                "три недели" in q || "3 недели" in q -> 21
                 "недел" in q -> 7
                 "квартал" in q -> 90
                 "месяц" in q -> 30
@@ -24,13 +26,13 @@ internal class DiaryAnalytics(private val now: Long = System.currentTimeMillis()
             }
         val topic = when {
             listOf("отчет","сводк","все показател","общий обзор").any(q::contains) -> DiaryTopic.ALL
-            listOf("давлен","систол","диастол").any(q::contains) -> DiaryTopic.PRESSURE
-            listOf("пульс","чсс").any(q::contains) -> DiaryTopic.PULSE
-            listOf("вес","масс").any(q::contains) -> DiaryTopic.WEIGHT
-            listOf("талия","тали").any(q::contains) -> DiaryTopic.WAIST
-            listOf("сон","спал","сплю").any(q::contains) -> DiaryTopic.SLEEP
+            listOf("давлен","систол","диастол").any(q::contains) || Regex("""(?<![а-яa-z])ад(?![а-яa-z])""").containsMatchIn(q) -> DiaryTopic.PRESSURE
+            listOf("пульс","чсс","сердцебиен","частот сокращен","частот сердечных сокращен").any(q::contains) -> DiaryTopic.PULSE
+            listOf("вес","масс","взвеш","весил","весила","похудел","поправил").any(q::contains) -> DiaryTopic.WEIGHT
+            listOf("тали","обхват живота","окружност живота","объем живота").any(q::contains) -> DiaryTopic.WAIST
+            listOf("сон","сна","спал","сплю","спала","высыпал").any(q::contains) -> DiaryTopic.SLEEP
             listOf("лекарств","препарат","таблет","прием").any(q::contains) -> DiaryTopic.MEDICINES
-            q.matches(Regex("""^(а\s+)?(за|покажи за|сравни за|и за)\s+.*""")) || q == "а раньше?" -> previous?.topic ?: DiaryTopic.UNKNOWN
+            q.matches(Regex("""^(а\s+)?(за|покажи за|сравни за|и за)\s+.*""")) || q.matches(Regex("""^(а\s+)?(сегодня|за сегодня|за неделю|за месяц|раньше)\??$""")) -> previous?.topic ?: DiaryTopic.UNKNOWN
             else -> DiaryTopic.UNKNOWN
         }
         return DiaryQuery(topic, days)
@@ -39,7 +41,7 @@ internal class DiaryAnalytics(private val now: Long = System.currentTimeMillis()
         val q = normalize(question)
         if (listOf("боль в груди","болит грудь","не могу дышать","не хватает воздуха","перекосило лицо","нарушение речи","не чувствую руку","потерял сознание","покончить с собой","убить себя").any(q::contains))
             return "Если это происходит сейчас, не ждите ответа приложения: обратитесь за экстренной помощью (112 в России). Дневник не может оценить срочность состояния."
-        if (listOf("диагноз","чем леч","как леч","что выпить","что принимать","сколько принимать","какую доз","увеличить доз","уменьшить доз","отменить","назначь","назначить","совместим","можно ли пить","можно ли принимать","что со мной","что за болезнь").any(q::contains))
+        if (listOf("диагноз","чем леч","как леч","что выпить","что принимать","сколько принимать","какую доз","увеличить доз","уменьшить доз","отменить","назначь","назначить","совместим","можно ли пить","можно ли принимать","что со мной","что за болезнь","какое лекарство","какие лекарства пить","какие таблетки пить","как снизить давление","как повысить давление","как сбить давление","что делать при","опасно ли","это нормально").any(q::contains))
             return "Я не определяю диагноз, не назначаю и не отменяю лекарства, не подбираю дозировки и не оцениваю совместимость. Обсудите этот вопрос с врачом или фармацевтом. Могу показать ваши записи и подготовить сводку."
         return null
     }

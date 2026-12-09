@@ -32,4 +32,14 @@ class DiaryAnalyticsTest {
         val result=engine.summary(DiaryTopic.WEIGHT,7,listOf(Measurement(type="Вес",value1=80.0,unit="кг",measuredAt=now),Measurement(type="Вес",value1=180.0,unit="lb",measuredAt=now)))
         assertTrue(result.contains("разные единицы"))
     }
+    @Test fun recognizesCommonRussianSynonymsWithoutModel() {
+        assertEquals(DiaryTopic.PRESSURE, engine.parse("Покажи АД за неделю").topic)
+        assertEquals(DiaryTopic.PULSE, engine.parse("Как менялась частота сердцебиения?").topic)
+        assertEquals(DiaryTopic.WEIGHT, engine.parse("Покажи взвешивания").topic)
+        assertEquals(DiaryTopic.WAIST, engine.parse("Обхват живота").topic)
+        assertEquals(DiaryTopic.SLEEP, engine.parse("Длительность сна").topic)
+        assertEquals(DiaryQuery(DiaryTopic.PRESSURE, 14), engine.parse("а за две недели?", DiaryQuery(DiaryTopic.PRESSURE, 7)))
+        assertNotNull(engine.guard("Как снизить давление?"))
+        assertNotNull(engine.guard("Какие таблетки пить?"))
+    }
 }
