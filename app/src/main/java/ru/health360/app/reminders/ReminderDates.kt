@@ -4,6 +4,11 @@ import java.time.ZonedDateTime
 import java.time.YearMonth
 
 object ReminderDates {
+    fun upcoming(now: ZonedDateTime, reminders: List<ru.health360.app.data.Reminder>): Pair<ru.health360.app.data.Reminder, ZonedDateTime>? =
+        reminders.asSequence().filter { it.enabled }.mapNotNull { reminder ->
+            next(now, reminder.hour, reminder.minute, reminder.weekdaysMask, reminder.monthDay)?.let { reminder to it }
+        }.minByOrNull { it.second.toInstant() }
+
     fun next(now: ZonedDateTime, hour: Int, minute: Int, weekdays: Int, monthDay: Int): ZonedDateTime? {
         if (hour !in 0..23 || minute !in 0..59 || monthDay !in 0..31) return null
         if (monthDay > 0) {
