@@ -1,0 +1,3 @@
+# Separate model candidate
+Qwen2.5 1.5B Instruct GGUF Q4_K_M: approximately 1.12 GB, Apache 2.0. SHA-256 verified against the publisher's file metadata: 6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e. Test on a 6 GiB emulator; minimum reported device RAM 5 GiB is an experimental gate, not a validated requirement. No automatic download, no release, no weakened classifier accuracy threshold. The 0.5B candidate failed run #156. This larger candidate is not yet validated. The baseline diary must remain usable without it.
+Source: https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/blob/main/qwen2.5-1.5b-instruct-q4_k_m.gguf

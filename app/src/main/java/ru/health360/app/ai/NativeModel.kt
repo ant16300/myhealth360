@@ -9,16 +9,16 @@ import java.io.File
 import java.security.MessageDigest
 
 internal object NativeModel {
-    const val modelUrl = "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/blob/main/qwen2.5-0.5b-instruct-q4_k_m.gguf"
-    private const val expectedHash = "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db"
-    private const val maxBytes = 550_000_000L
+    const val modelUrl = "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/blob/main/qwen2.5-1.5b-instruct-q4_k_m.gguf"
+    private const val expectedHash = "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e"
+    private const val maxBytes = 1_250_000_000L
     val available: Boolean by lazy { runCatching { System.loadLibrary("mz_local_model") }.isSuccess }
-    private fun file(context: Context) = File(context.filesDir, "local-qwen-q4.gguf")
+    private fun file(context: Context) = File(context.filesDir, "local-qwen-15b-q4.gguf")
     fun installed(context: Context) = file(context).isFile
     fun supported(context: Context): Boolean {
         val info = ActivityManager.MemoryInfo()
         (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
-        return available && info.totalMem >= 3L * 1024 * 1024 * 1024
+        return available && info.totalMem  >= 5L * 1024 * 1024 * 1024
     }
     suspend fun install(context: Context, uri: Uri) = withContext(Dispatchers.IO) {
         require(supported(context)) { "Нейросеть не поддерживается на этом устройстве" }
