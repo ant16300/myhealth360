@@ -1,0 +1,2 @@
+# Historical 1.7.4 encrypted upgrade
+Historical debug artifact 16146105873 from Actions run 48010851368 is authenticated by pinned archive and APK SHA-256. The instrumentation checks diary entries, prior persisted document URI and bytes, presence of the encrypted database, committed marker and removal of obsolete plaintext SQLite files. Candidate includes non-destructive Room adapter. Tests use synthetic records and temporary signing certificate. This is not a test of the original RuStore 1.7.4 production signature. No release or publication.
