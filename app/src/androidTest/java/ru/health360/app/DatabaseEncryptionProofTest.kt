@@ -13,8 +13,8 @@ import java.util.UUID
 @RunWith(AndroidJUnit4::class)
 class DatabaseEncryptionProofTest {
     @Test fun exportPreservesRowsAndVersionAndRejectsWrongPassword() {
-        val ctx = InstrumentationRegistry.getInstrumentation().context
-        val folder = File(ctx.cacheDir, "cipher-test-" + UUID.randomUUID()).apply { mkdirs() }
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val folder = File(ctx.cacheDir, "cipher-test-" + UUID.randomUUID()).apply { check(mkdirs() || isDirectory) { "Cannot create synthetic database directory" } }
         val plain = File(folder, "synthetic-plain.db")
         val encrypted = File(folder, "synthetic-encrypted.db")
         val password = UUID.randomUUID().toString() + UUID.randomUUID().toString()
