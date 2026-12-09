@@ -162,9 +162,9 @@ jobs:
           if-no-files-found: ignore
 
   local-model:
-    if: github.ref == 'refs/heads/prep/health-2.0-ai-bounded' && github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/prep/health-2.0-ai-bounded'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

@@ -1,4 +1,5 @@
 #include <jni.h>
+#include <android/log.h>
 #include "llama.h"
 #include <algorithm>
 #include <array>
@@ -34,7 +35,13 @@ Java_ru_health360_app_ai_NativeModel_generate(JNIEnv *env, jobject, jbyteArray p
         if (result && !value.empty()) env->SetByteArrayRegion(result, 0, value.size(), reinterpret_cast<const jbyte *>(value.data()));
         return result;
     };
-    auto fail = [&](const char *stage) -> jbyteArray { return diagnostic ? bytes(stage) : nullptr; };
+    auto stage_log = [&](const char *stage) {
+        if (diagnostic) __android_log_print(ANDROID_LOG_INFO, "MzModelFixture", "%s", stage);
+    };
+    auto fail = [&](const char *stage) -> jbyteArray {
+        stage_log(stage);
+        return diagnostic ? bytes(stage) : nullptr;
+    };
     std::unique_lock<std::mutex> guard(lock, std::try_to_lock);
     if (!guard.owns_lock()) return fail("model busy");
     InferenceBudget budget{Clock::now() + std::chrono::seconds(45)};
@@ -42,15 +49,18 @@ Java_ru_health360_app_ai_NativeModel_generate(JNIEnv *env, jobject, jbyteArray p
         const auto model_path = read_bytes(env, path);
         const auto text = read_bytes(env, prompt);
         if (model_path.empty() || text.empty()) return fail("invalid input");
+        stage_log("backend init");
         std::call_once(initialized, [] { llama_backend_init(); });
         auto mp = llama_model_default_params();
         mp.n_gpu_layers = 0;
         mp.progress_callback = load_progress;
         mp.progress_callback_user_data = &budget;
+        stage_log("model load start");
         std::unique_ptr<llama_model, decltype(&llama_model_free)> model(
             llama_model_load_from_file(model_path.c_str(), mp), llama_model_free);
         if (!model) return fail(deadline_exceeded(&budget) ? "model load timed out" : "model load failed");
         if (deadline_exceeded(&budget)) return fail("model load timed out");
+        stage_log("model load complete");
         const auto *vocab = llama_model_get_vocab(model.get());
         int count = -llama_tokenize(vocab, text.data(), text.size(), nullptr, 0, true, true);
         if (count <= 0 || count > 900) return fail("prompt token count invalid");
@@ -63,12 +73,16 @@ Java_ru_health360_app_ai_NativeModel_generate(JNIEnv *env, jobject, jbyteArray p
         cp.n_threads_batch = 2;
         cp.abort_callback = deadline_exceeded;
         cp.abort_callback_data = &budget;
+        stage_log("context init start");
         std::unique_ptr<llama_context, decltype(&llama_free)> ctx(llama_init_from_model(model.get(), cp), llama_free);
         if (!ctx) return fail("context failed");
         if (deadline_exceeded(&budget)) return fail("context timed out");
+        stage_log("context init complete");
         auto batch = llama_batch_get_one(tokens.data(), count);
+        stage_log("decode start");
         if (llama_decode(ctx.get(), batch) != 0) return fail(deadline_exceeded(&budget) ? "decode timed out" : "decode failed");
         if (deadline_exceeded(&budget)) return fail("decode timed out");
+        stage_log("decode complete");
         const float * logits = llama_get_logits_ith(ctx.get(), -1);
         if (!logits) return fail("logits unavailable");
         // Score only single-token labels. Never decode arbitrary model-generated text.

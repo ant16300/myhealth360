@@ -19,7 +19,12 @@ class NativeModelDeviceTest {
             "Сколько я весил в последнее время?" to DiaryTopic.WEIGHT,
             "Как часто я записывал частоту сердцебиения?" to DiaryTopic.PULSE
         )
-        val diagnostic = cases.map { (question, _) -> NativeModel.diagnoseSyntheticQuestion(ctx, question) }
+        val diagnostic = cases.mapIndexed { index, (question, _) ->
+            android.util.Log.i("MzModelFixture", "synthetic case " + (index + 1) + " start")
+            val result = NativeModel.diagnoseSyntheticQuestion(ctx, question)
+            android.util.Log.i("MzModelFixture", "synthetic case " + (index + 1) + " completed: " + result)
+            result
+        }
         println("Synthetic model diagnostic: $diagnostic")
         val actual = diagnostic.map { report ->
             val accepted = report?.let { Regex("accepted=([0-7]);").find(it)?.groupValues?.get(1) }
