@@ -15,7 +15,7 @@ grep -F "package: name='$package' versionCode='16' versionName='1.7.5'" "$root/o
 debug=app/build/outputs/apk/debug/app-debug.apk
 tests=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 "$aapt" dump badging "$debug" > "$root/new.txt"
-grep -F "package: name='$package' versionCode='17' versionName='1.7.6'" "$root/new.txt"
+grep -F "package: name='$package' versionCode='18' versionName='2.0.0-alpha01'" "$root/new.txt"
 # Re-sign all three APKs with one ephemeral key. The Android emulator action
 # can use a different Android user home from Gradle; never depend on that key.
 key="$root/fixture-signing.p12"

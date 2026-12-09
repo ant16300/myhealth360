@@ -13,8 +13,8 @@ android {
         applicationId = "ru.health360.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "1.7.6"
+        versionCode = 18
+        versionName = "2.0.0-alpha01"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true }
@@ -40,6 +40,7 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
     
     val composeBom = platform("androidx.compose:compose-bom:2025.02.00")

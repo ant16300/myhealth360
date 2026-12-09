@@ -245,7 +245,7 @@ class MainActivity : ComponentActivity() {
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(Mint, Color(0xFF3A9D98)))), contentAlignment = Alignment.Center) { Icon(Icons.Default.Favorite, null, tint = Color(0xFF08201F), modifier = Modifier.size(23.dp)) }
-                Column(Modifier.weight(1f).padding(start = 11.dp)) { Text("МОЁ ЗДОРОВЬЕ", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp); Text("Личный журнал здоровья", color = Muted, fontSize = 11.sp); Text("Версия ${packageInfo.versionName ?: "—"} · сборка ${PackageInfoCompat.getLongVersionCode(packageInfo)}", color = Muted, fontSize = 9.sp) }
+                Column(Modifier.weight(1f).padding(start = 11.dp)) { Text("МОЁ ЗДОРОВЬЕ", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp); Text("Личный журнал здоровья", color = Muted, fontSize = 11.sp); Text("Версия ${packageInfo.versionName ?: "—"}", color = Muted, fontSize = 9.sp) }
                 Surface(color = Mint.copy(alpha = 0.12f), shape = RoundedCornerShape(50)) { Text("●  ЛОКАЛЬНО", color = Mint, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) }
             }
             when (tab) {
@@ -390,6 +390,7 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
 }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun MeasurementDialog(onDismiss: () -> Unit, onSave: (List<Measurement>) -> Unit) {
+    var invalid by remember { mutableStateOf(false) }
     var type by remember { mutableStateOf("Давление") }; var a by remember { mutableStateOf("") }; var b by remember { mutableStateOf("") }; var pulse by remember { mutableStateOf("") }; var note by remember { mutableStateOf("") }
     val unit = when (type) { "Вес" -> "кг"; "Талия" -> "см"; "Пульс" -> "уд/мин"; "Температура" -> "°C"; "Глюкоза" -> "ммоль/л"; "Сон" -> "ч"; "Шаги" -> "шагов"; "Вода" -> "мл"; "Тренировка" -> "мин"; "Самочувствие", "Настроение" -> "балл/5"; else -> "мм рт. ст." }
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Новое измерение") }, text = {
@@ -405,17 +406,18 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
                 OutlinedTextField(pulse, { pulse = it }, label = { Text("Пульс, уд/мин (необязательно)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
             }
             OutlinedTextField(note, { note = it }, label = { Text("Заметка (необязательно)") }, singleLine = true)
+            if (invalid) Text("Проверьте числа, верхнее и нижнее давление и пульс.", color = MaterialTheme.colorScheme.error)
         }
     }, confirmButton = { TextButton(onClick = {
         val av = a.replace(',', '.').toDoubleOrNull()
         val bv = if (type == "Давление") b.replace(',', '.').toDoubleOrNull() else null
         val pv = if (type == "Давление" && pulse.isNotBlank()) pulse.replace(',', '.').toDoubleOrNull() else null
-        if (av != null && (type != "Давление" || bv != null) && (pulse.isBlank() || pv != null)) {
+        if (av != null && av.isFinite() && av >= 0 && (type != "Давление" || (bv != null && bv.isFinite() && bv > 0 && av > bv)) && (type != "Давление" || pulse.isBlank() || (pv != null && pv.isFinite() && pv > 0))) {
             val timestamp = System.currentTimeMillis()
             val records = mutableListOf(Measurement(type = type, value1 = av, value2 = bv, unit = unit, note = note, measuredAt = timestamp))
             if (type == "Давление" && pv != null) records += Measurement(type = "Пульс", value1 = pv, unit = "уд/мин", note = "Записан вместе с давлением", measuredAt = timestamp)
             onSave(records)
-        }
+        } else { invalid = true }
     }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
 }
 
@@ -604,40 +606,6 @@ data class BackupPayload(
         item {
             AboutInfoCard("Разрешения",
                 "Уведомления используются для напоминаний. Доступ к Health Connect запрашивается отдельно и только для выбранных показателей. Доступ к выбранным пользователем PDF-файлам и изображениям нужен для медицинского архива и распознавания анализов.")
-        }
-        item {
-            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
-                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Добровольная поддержка автора", color = Mint, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    Text(
-                        "Если приложение оказалось полезным и вы сами хотите поддержать его дальнейшую разработку, вы можете по собственному желанию перевести любую сумму автору. Это исключительно добровольный безвозмездный перевод от пользователя автору, а не оплата приложения, товаров, работ, услуг, подписки или доступа к функциям.",
-                        color = Color.White, fontSize = 12.sp, lineHeight = 17.sp
-                    )
-                    Text(
-                        "Перевод не обязателен и не влияет на доступность, набор функций, работу или обновления приложения. Никаких встречных услуг, преимуществ или особого статуса за перевод не предоставляется. Отказ от перевода никак не ограничивает использование приложения.",
-                        color = Muted, fontSize = 12.sp, lineHeight = 17.sp
-                    )
-                    Text("Кошелёк YooMoney", color = Muted, fontSize = 11.sp)
-                    Text("4100119455641770", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-                    var copied by remember { mutableStateOf(false) }
-                    OutlinedButton(
-                        onClick = {
-                            clipboard.setText(androidx.compose.ui.text.AnnotatedString("4100119455641770"))
-                            copied = true
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (copied) "Номер кошелька скопирован" else "Скопировать номер кошелька")
-                    }
-                    Text(
-                        "Перевод совершается пользователем самостоятельно в выбранном им платёжном сервисе. Приложение не принимает и не обрабатывает платежи.",
-                        color = Muted, fontSize = 10.sp, lineHeight = 14.sp
-                    )
-                }
-            }
         }
         item {
             Text("Используя приложение, вы подтверждаете, что ознакомились с его назначением и ограничениями. Политика конфиденциальности и условия использования доступны также в публичном репозитории проекта.",

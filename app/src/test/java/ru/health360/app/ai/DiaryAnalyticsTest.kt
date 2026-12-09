@@ -1,0 +1,35 @@
+package ru.health360.app.ai
+
+import org.junit.Assert.*
+import org.junit.Test
+import ru.health360.app.data.Measurement
+
+class DiaryAnalyticsTest {
+    private val now = 1_800_000_000_000L
+    private val engine = DiaryAnalytics(now)
+    @Test fun followsPeriodAndTopic() {
+        val first=engine.parse("давление за 14 дней")
+        assertEquals(DiaryTopic.PRESSURE,first.topic)
+        assertEquals(14,first.days)
+        assertEquals(DiaryQuery(DiaryTopic.PRESSURE,7),engine.parse("а за неделю?",first))
+    }
+    @Test fun unknownDoesNotInvent() {
+        assertEquals(DiaryTopic.UNKNOWN,engine.parse("какая у меня болезнь").topic)
+    }
+    @Test fun guardMedicationAndEmergency() {
+        assertNotNull(engine.guard("Как увеличить дозу лекарства?"))
+        assertTrue(engine.guard("Болит грудь")!!.contains("112"))
+    }
+    @Test fun periodExcludesOldAndFutureRows() {
+        fun row(value: Double, time: Long)=Measurement(type="Вес",value1=value,unit="кг",measuredAt=time)
+        val result=engine.summary(DiaryTopic.WEIGHT,7,listOf(row(80.0,now),row(90.0,now-30*86_400_000L),row(100.0,now+1)))
+        assertTrue(result.contains("Записей: 1"))
+        assertTrue(result.contains("80,0"))
+        assertFalse(result.contains("90,0"))
+        assertFalse(result.contains("100,0"))
+    }
+    @Test fun incompatibleUnitsNotAveraged() {
+        val result=engine.summary(DiaryTopic.WEIGHT,7,listOf(Measurement(type="Вес",value1=80.0,unit="кг",measuredAt=now),Measurement(type="Вес",value1=180.0,unit="lb",measuredAt=now)))
+        assertTrue(result.contains("разные единицы"))
+    }
+}
