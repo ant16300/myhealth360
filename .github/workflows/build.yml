@@ -162,7 +162,7 @@ jobs:
           if-no-files-found: ignore
 
   local-model:
-    if: github.ref == 'refs/heads/prep/health-2.0-ai'
+    if: github.ref == 'refs/heads/prep/health-2.0-ai-15b'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
