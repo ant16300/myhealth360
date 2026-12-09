@@ -269,7 +269,7 @@ class MainActivity : ComponentActivity() {
                 0 -> HomeScreen(measurements, medicines.count { it.active }, reminders, onOpenDiary = { tab = 1 }, onOpenReminders = { tab = 3 })
                 1 -> MeasurementsScreen(measurements, onAdd = { records -> scope.launch { records.forEach { dao.addMeasurement(it) } } }, onDelete = { item -> scope.launch { dao.deleteMeasurement(item) } })
                 2 -> MedicinesScreen(medicines, intakes, onSave = { scope.launch { dao.saveMedicine(it) } }, onDelete = { scope.launch { dao.deleteMedicine(it) } }, onToggle = { scope.launch { dao.saveMedicine(it.copy(active = !it.active)) } }, onTake = { med -> scope.launch { dao.addIntake(MedicationIntake(medicineId = med.id, medicineName = med.name, dose = med.dose)) } })
-                3 -> RemindersScreen(reminders, onSave = { scope.launch { dao.saveReminder(it) } }, onDelete = { scope.launch { dao.deleteReminder(it) } }, onToggle = { scope.launch { dao.saveReminder(it.copy(enabled = !it.enabled)) } })
+                3 -> RemindersScreen(reminders, onSave = { scope.launch { dao.saveReminder(it) } }, onDelete = { id -> scope.launch { dao.deleteReminder(id); ReminderScheduler.cancel(context, id) } }, onToggle = { scope.launch { dao.saveReminder(it.copy(enabled = !it.enabled)) } })
                 4 -> AnalyticsScreen(measurements, intakes, dao, onExport = { if (!backupBusy) passwordMode = "export" }, onImport = { if (!backupBusy) importBackup.launch(arrayOf("*/*")) }, onPdf = { exportPdf.launch("health360-report.pdf") }, onCsv = { exportCsv.launch("health360-measurements.csv") })
                 5 -> ArchiveScreen(documents, onAdd = { addDocument.launch(arrayOf("application/pdf", "image/*")) }, onOpen = { uri -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(uri), "*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }.onFailure { Toast.makeText(context, "Не найдено приложение для открытия файла", Toast.LENGTH_LONG).show() } }, onDelete = { id -> scope.launch { dao.deleteDocument(id) } })
                 6 -> LabPhotoScreen(dao)
@@ -319,8 +319,11 @@ class MainActivity : ComponentActivity() {
                 pendingImportBackup = null
                 scope.launch {
                     runCatching {
+                        val previousIds = dao.exportReminders().map { it.id }
                         dao.replaceBackup(payload.measurements, payload.medicines, payload.reminders, payload.intakes)
-                        Toast.makeText(context, "Данные восстановлены. Документы архива нужно добавить повторно.", Toast.LENGTH_LONG).show()
+                        previousIds.forEach { ReminderScheduler.cancel(context, it) }
+                        ReminderScheduler.scheduleAll(context, dao.exportReminders())
+                        Toast.makeText(context, "Данные восстановлены. Существующий архив не изменён.", Toast.LENGTH_LONG).show()
                     }.onFailure { Toast.makeText(context, "Ошибка восстановления: ${it.message}", Toast.LENGTH_LONG).show() }
                 }
             }) { Text("Заменить данные") } },
@@ -653,7 +656,7 @@ data class BackupPayload(
         }
         item {
             AboutInfoCard("Резервные копии и удаление данных",
-                "Рекомендуется регулярно создавать резервную копию и хранить её в безопасном месте. Удаление приложения или очистка его данных может привести к удалению локальных записей. Экспортированные копии, документы и файлы, сохранённые в других приложениях или облачных хранилищах, необходимо удалять отдельно.")
+                "Рекомендуется регулярно создавать защищённую паролем резервную копию. Сохраните пароль отдельно: восстановить его невозможно. Вложения архива пока нужно копировать отдельно. Удаление приложения или очистка его данных может привести к удалению локальных записей. Экспортированные копии, документы и файлы, сохранённые в других приложениях или облачных хранилищах, необходимо удалять отдельно.")
         }
         item {
             AboutInfoCard("Разрешения",

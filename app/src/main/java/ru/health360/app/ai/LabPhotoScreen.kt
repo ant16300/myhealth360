@@ -37,6 +37,8 @@ fun LabPhotoScreen(dao: HealthDao) {
     val scope = rememberCoroutineScope()
     var parsed by remember { mutableStateOf<List<LabMarker>>(emptyList()) }
     var saved by remember { mutableStateOf(false) }
+    var verified by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
     var selectedUri by remember { mutableStateOf<Uri?>(null) }
     var owner by remember { mutableStateOf<String?>(null) }
     var recognizedText by remember { mutableStateOf("") }
@@ -80,7 +82,13 @@ fun LabPhotoScreen(dao: HealthDao) {
                 }
                 ensureModel("rus")
                 ensureModel("eng")
-                val decodedBitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                (context.contentResolver.openInputStream(uri) ?: error("Не удалось прочитать изображение")).use { BitmapFactory.decodeStream(it, null, bounds) }
+                require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Некорректное изображение" }
+                var sample = 1
+                while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 3200) sample *= 2
+                val options = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888 }
+                val decodedBitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
                     ?: throw IllegalStateException("Не удалось прочитать изображение")
                 bitmap = decodedBitmap
                 val preparedBitmap = prepareForOcr(decodedBitmap)
@@ -133,6 +141,7 @@ fun LabPhotoScreen(dao: HealthDao) {
             recognizedText = ""
             parsed = emptyList()
             saved = false
+            verified = false
             askOwner = true
         }
     }
@@ -140,7 +149,7 @@ fun LabPhotoScreen(dao: HealthDao) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Анализы по фото", style = MaterialTheme.typography.headlineSmall)
         Text("Распознавание выполняется на устройстве. Русская языковая модель скачивается один раз при первом использовании и затем хранится в памяти приложения.", style = MaterialTheme.typography.bodyMedium)
-        Button(onClick = { picker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth(), enabled = !busy) {
+        Button(onClick = { picker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth(), enabled = !busy && !saving) {
             Text("Выбрать фото анализа")
         }
         if (selectedUri != null) Text("Изображение выбрано", style = MaterialTheme.typography.labelMedium)
@@ -155,16 +164,16 @@ fun LabPhotoScreen(dao: HealthDao) {
             TextButton(onClick = { clipboard.setText(AnnotatedString(recognizedText)) }, modifier = Modifier.fillMaxWidth()) { Text("Скопировать текст для вкладки «ИИ»") }
             if (parsed.isNotEmpty()) {
                 Text("Найденные показатели", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text("Сравнение выполняется только с диапазонами, которые удалось прочитать на вашем бланке. Проверьте каждую цифру.", style = MaterialTheme.typography.bodySmall)
+                Text("Сравнение выполняется только с явно указанным числовым диапазоном на бланке. Проверьте каждую цифру.", style = MaterialTheme.typography.bodySmall)
                 parsed.forEachIndexed { index, marker ->
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text(marker.name, style = MaterialTheme.typography.titleSmall)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(value = marker.value, onValueChange = { v -> parsed = parsed.toMutableList().also { it[index] = marker.copy(value = v) } }, label = { Text("Значение") }, modifier = Modifier.weight(1f), singleLine = true)
-                                OutlinedTextField(value = marker.unit, onValueChange = { v -> parsed = parsed.toMutableList().also { it[index] = marker.copy(unit = v) } }, label = { Text("Ед.") }, modifier = Modifier.weight(1f), singleLine = true)
+                                OutlinedTextField(value = marker.value, enabled = !saved && !saving, onValueChange = { v -> verified = false; parsed = parsed.toMutableList().also { it[index] = marker.copy(value = v) } }, label = { Text("Значение") }, modifier = Modifier.weight(1f), singleLine = true)
+                                OutlinedTextField(value = marker.unit, enabled = !saved && !saving, onValueChange = { v -> verified = false; parsed = parsed.toMutableList().also { it[index] = marker.copy(unit = v) } }, label = { Text("Ед.") }, modifier = Modifier.weight(1f), singleLine = true)
                             }
-                            OutlinedTextField(value = marker.reference, onValueChange = { v -> parsed = parsed.toMutableList().also { it[index] = marker.copy(reference = v) } }, label = { Text("Референс лаборатории") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                            OutlinedTextField(value = marker.reference, enabled = !saved && !saving, onValueChange = { v -> verified = false; parsed = parsed.toMutableList().also { it[index] = marker.copy(reference = v) } }, label = { Text("Референс лаборатории") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                             val flag = evaluateLabMarker(marker.value, marker.reference)
                             Text(flag, color = when (flag) { "Ниже референса" -> MaterialTheme.colorScheme.tertiary; "Выше референса" -> MaterialTheme.colorScheme.error; else -> MaterialTheme.colorScheme.primary }, style = MaterialTheme.typography.labelLarge)
                         }
@@ -174,9 +183,14 @@ fun LabPhotoScreen(dao: HealthDao) {
                 Text("Не удалось автоматически выделить строки с числовыми значениями и диапазонами. Распознанный текст выше можно скопировать и проверить вручную.", style = MaterialTheme.typography.bodySmall)
             }
             if (!saved) {
-                Button(onClick = {
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(checked = verified, onCheckedChange = { verified = it }, enabled = !saving)
+                    Text("Я сверил(а) текст и значения с оригиналом", style = MaterialTheme.typography.bodyMedium)
+                }
+                Button(enabled = verified && owner != null && !saving, onClick = {
                     val uri = selectedUri
                     if (uri != null) scope.launch {
+                        saving = true
                         runCatching {
                             val summary = buildString {
                                 append("Владелец: ").append(owner ?: "не подтверждён").append("\n\n")
@@ -188,8 +202,9 @@ fun LabPhotoScreen(dao: HealthDao) {
                             }
                             dao.addDocument(HealthDocument(title = "Анализы — " + java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date()), uri = uri.toString(), mimeType = context.contentResolver.getType(uri) ?: "image/*", note = summary))
                             saved = true
-                            status = "Анализ сохранён в архив. Исходное фото и распознанный текст сохранены."
+                            status = "Анализ сохранён в архив. Сохранены текст и ссылка на исходное фото; не удаляйте оригинал."
                         }.onFailure { status = "Не удалось сохранить в архив: ${it.localizedMessage}" }
+                        saving = false
                     }
                 }, modifier = Modifier.fillMaxWidth()) { Text("Сохранить анализ в архив") }
             } else Text("Сохранено в архив", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
@@ -276,12 +291,13 @@ private fun parseLabMarkers(text: String): List<LabMarker> {
     return result
 }
 
-private fun evaluateLabMarker(valueText: String, referenceText: String): String {
-    fun parse(s: String): Double? = s.replace(',', '.').replace(Regex("""^[<>≤≥=\s]+"""), "").toDoubleOrNull()
+internal fun evaluateLabMarker(valueText: String, referenceText: String): String {
+    fun parse(s: String): Double? = s.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }
     val value = parse(valueText) ?: return "Проверьте значение вручную"
-    val match = Regex("""([<>≤≥]?\s*-?\d+(?:[,.]\d+)?)\s*[-–—]\s*([<>≤≥]?\s*-?\d+(?:[,.]\d+)?)""").find(referenceText)
-        ?: return "Нет распознанного диапазона"
+    val match = Regex("""\s*(-?\d+(?:[,.]\d+)?)\s*[-–—]\s*(-?\d+(?:[,.]\d+)?)\s*""").matchEntire(referenceText)
+        ?: return "Нет однозначного числового диапазона"
     val low = parse(match.groupValues[1]) ?: return "Проверьте референс"
     val high = parse(match.groupValues[2]) ?: return "Проверьте референс"
+    if (low > high) return "Проверьте референс"
     return when { value < low -> "Ниже референса"; value > high -> "Выше референса"; else -> "В пределах референса" }
 }

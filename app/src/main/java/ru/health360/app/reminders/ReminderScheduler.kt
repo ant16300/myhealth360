@@ -56,22 +56,41 @@ object ReminderScheduler {
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getLongExtra("id", 0L)
-        val title = intent.getStringExtra("title") ?: "Напоминание"
-        val details = intent.getStringExtra("details").orEmpty()
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(NotificationChannel("health360_reminders", "Напоминания", NotificationManager.IMPORTANCE_DEFAULT))
-        val notification = NotificationCompat.Builder(context, "health360_reminders")
-            .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(title)
-            .setContentText(details.ifBlank { "Пора выполнить запланированное действие" }).setAutoCancel(true).build()
-        try { NotificationManagerCompat.from(context).notify(id.toInt(), notification) } catch (_: SecurityException) { }
-        val reminder = Reminder(id = id, title = title, details = details, hour = intent.getIntExtra("hour", 9), minute = intent.getIntExtra("minute", 0), weekdaysMask = intent.getIntExtra("mask", 127), enabled = true)
-        ReminderScheduler.scheduleNext(context, reminder)
+        if (id <= 0L) return
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                // Always use the current DB entry, not stale extras from an old alarm.
+                val reminder = HealthDatabase.get(context).dao().reminderById(id) ?: return@launch
+                if (!reminder.enabled || reminder.weekdaysMask == 0) return@launch
+                val now = Calendar.getInstance()
+                val dayBit = 1 shl ((now.get(Calendar.DAY_OF_WEEK) + 5) % 7)
+                if ((reminder.weekdaysMask and dayBit) != 0 &&
+                    reminder.hour == intent.getIntExtra("hour", -1) &&
+                    reminder.minute == intent.getIntExtra("minute", -1)) {
+                    val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                    manager.createNotificationChannel(NotificationChannel("health360_reminders", "Напоминания", NotificationManager.IMPORTANCE_DEFAULT))
+                    val publicVersion = NotificationCompat.Builder(context, "health360_reminders")
+                        .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("Моё здоровье")
+                        .setContentText("Напоминание").build()
+                    val open = PendingIntent.getActivity(context, 0,
+                        Intent(context, ru.health360.app.MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                    val notification = NotificationCompat.Builder(context, "health360_reminders")
+                        .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(reminder.title)
+                        .setContentText(reminder.details.ifBlank { "Пора выполнить запланированное действие" })
+                        .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(publicVersion)
+                        .setContentIntent(open).setAutoCancel(true).build()
+                    try { NotificationManagerCompat.from(context).notify(id.toInt(), notification) } catch (_: SecurityException) { }
+                }
+                ReminderScheduler.scheduleNext(context, reminder)
+            } finally { pending.finish() }
+        }
     }
 }
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        if (intent.action !in setOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED)) return
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
