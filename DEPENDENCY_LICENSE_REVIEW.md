@@ -1,0 +1,35 @@
+# Аудит зависимостей — кандидат 2.0
+Источник: Actions #153, артефакт license-review-evidence, ID 16338029163. Проверен releaseRuntimeClasspath и перечень файлов debug APK. Это предварительная проверка, не подтверждение соблюдения всех лицензий итогового релизного APK.
+
+## Транзитивные зависимости, требующие отдельной атрибуции
+| Компонент | Разрешённая версия | Предварительная лицензия / проверка |
+|---|---|---|
+| Guava | 31.1-android | Apache 2.0 |
+| failureaccess | 1.0.1 | Apache 2.0 |
+| listenablefuture | 9999.0-empty-to-avoid-conflict-with-guava | Apache 2.0, проверить пустой артефакт |
+| JSR305 | 3.0.2 | POM указывает Apache 2.0; проверить также BSD-3-Clause в исходниках и JAR |
+| checker-qual | 3.12.0 | MIT, получить точный текст с copyright |
+| error_prone_annotations | 2.36.0 | Apache 2.0 |
+| j2objc-annotations | 1.3 | Apache 2.0, проверить дополнительные уведомления |
+| Okio / Okio JVM | 3.4.0 | Apache 2.0 |
+| JetBrains annotations | 23.0.0 | Apache 2.0 |
+| JSpecify | 1.0.0 | Apache 2.0 |
+| Health Connect external protobuf / proto | см. releaseRuntimeClasspath | LICENSE.txt уже присутствуют в APK; сверить содержимое и NOTICE |
+
+В отчёте Gradle обнаружено 137 уникальных координат group:artifact, включая BOM, варианты платформы и ограничения; это не количество исполняемых библиотек. Нативный инвентарь APK: androidx.graphics.path, datastore_shared_counter, jpeg, leptonica, pngx, tesseract; четыре ABI (arm64-v8a, armeabi-v7a, x86, x86_64). В APK есть шесть файлов licenses/ и два LICENSE.txt Health Connect.
+
+## Дальнейшие действия до релиза
+1. Получить точные LICENSE и NOTICE из фактически разрешённых AAR/JAR и закреплённых исходников, включая MIT для checker-qual и BSD для JSR305, если применимо.
+2. Сверить атрибуцию Kotlin, AndroidX, protobuf, нативных компонентов и моделей; дополнить офлайн экран лицензий.
+3. Повторить инвентаризацию после объединения веток Qwen и SQLCipher, если они пройдут тесты. Проверить новые лицензии и NOTICE.
+4. Не считать этот отчёт завершённым правовым аудитом. Проверить финальный подписанный APK.
+
+Ссылки для проверки:
+https://central.sonatype.com/artifact/com.google.code.findbugs/jsr305/3.0.2
+https://github.com/google/guava/tree/v31.1
+https://github.com/typetools/checker-framework/tree/checker-framework-3.12.0
+https://github.com/google/error-prone
+https://github.com/google/j2objc
+https://github.com/square/okio
+https://github.com/JetBrains/java-annotations
+https://github.com/jspecify/jspecify
