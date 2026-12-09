@@ -30,6 +30,15 @@ jobs:
             echo "Google Play Services, Firebase or Play Integrity runtime dependency detected"
             exit 1
           fi
+      - name: License review evidence
+        run: |
+          mkdir -p license-audit
+          ./gradlew --no-daemon :app:dependencies --configuration releaseRuntimeClasspath > license-audit/release-runtime-dependencies.txt
+          cp app/src/main/assets/licenses/* license-audit/
+          if grep -RniE '4100119455641770|yoomoney\.ru/to/|yoomoney\.ru/quickpay' app/src/main; then
+            echo "Payment or donation link found in application sources"
+            exit 1
+          fi
       - name: Unit tests
         run: ./gradlew --no-daemon :app:testDebugUnitTest
       - name: Build debug APK for device testing only
@@ -57,6 +66,18 @@ jobs:
           echo "$BADGING" | grep -F "application-label:'Моё здоровье'"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
           "$APKSIGNER" verify --verbose app/build/outputs/apk/debug/app-debug.apk
+      - name: Collect packaged license and native library inventory
+        run: |
+          unzip -Z1 app/build/outputs/apk/debug/app-debug.apk > license-audit/apk-entries.txt
+          grep -E '^lib/|^assets/licenses/|^META-INF/.*(LICENSE|NOTICE)' license-audit/apk-entries.txt > license-audit/packaged-notices-and-native-libraries.txt
+          for name in Components Apache-2.0 Tesseract Leptonica libpng IJG-libjpeg; do
+            grep -Fx "assets/licenses/$name.txt" license-audit/apk-entries.txt
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: license-review-evidence
+          path: license-audit/
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/prep/health-2.0'
         with:

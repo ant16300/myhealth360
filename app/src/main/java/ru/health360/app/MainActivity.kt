@@ -722,6 +722,12 @@ data class BackupPayload(
 @Composable private fun AboutAppScreen(version: String, updateEnabled: Boolean, onUpdateEnabled: (Boolean) -> Unit, updateStatus: String, checking: Boolean, updateTag: String?, onCheck: () -> Unit) {
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val context = androidx.compose.ui.platform.LocalContext.current
+    var licenseName by remember { mutableStateOf<String?>(null) }
+    val licenseFiles = remember { listOf("Components.txt" to "Сторонние компоненты", "Apache-2.0.txt" to "Apache License 2.0", "Tesseract.txt" to "Tesseract OCR", "Leptonica.txt" to "Leptonica", "libpng.txt" to "libpng", "IJG-libjpeg.txt" to "Independent JPEG Group") }
+    licenseName?.let { name ->
+        val content = remember(name) { runCatching { context.assets.open("licenses/$name").bufferedReader().use { it.readText() } }.getOrElse { "Не удалось открыть текст лицензии" } }
+        AlertDialog(onDismissRequest = { licenseName = null }, title = { Text(licenseFiles.firstOrNull { it.first == name }?.second ?: "Лицензия") }, text = { Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) { Text(content, fontSize = 12.sp) } }, confirmButton = { TextButton(onClick = { licenseName = null }) { Text("Закрыть") } })
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -799,6 +805,10 @@ data class BackupPayload(
                 Icon(Icons.Default.Description, null)
                 Spacer(Modifier.width(8.dp))
                 Text("Условия использования")
+            }
+            Text("Лицензии сторонних компонентов", color = Mint, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+            licenseFiles.forEach { (name, label) ->
+                TextButton(onClick = { licenseName = name }, modifier = Modifier.fillMaxWidth()) { Text(label) }
             }
             Text("© Антон Ильинов", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
         }
