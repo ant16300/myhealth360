@@ -1,0 +1,47 @@
+name: JSR305 exact source license evidence
+on:
+  push:
+    branches: [prep/health-2.0-jsr305-evidence]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact Maven artifacts and upstream license reference
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          base=https://repo.maven.apache.org/maven2/com/google/code/findbugs/jsr305/3.0.2
+          for name in jsr305-3.0.2.jar jsr305-3.0.2-sources.jar jsr305-3.0.2.pom; do
+            curl -fsSL --retry 3 --max-time 120 "$base/$name" -o "evidence/$name"
+          done
+          curl -fsSL --retry 3 --max-time 60 https://raw.githubusercontent.com/findbugsproject/findbugs/master/findbugs/licenses/LICENSE-jsr305.txt -o evidence/upstream-reference.txt
+          sha256sum evidence/* > evidence/SHA256SUMS.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile, re
+          root = Path("evidence")
+          for archive in sorted(root.glob("*.jar")):
+              with zipfile.ZipFile(archive) as z:
+                  (root / (archive.name + ".entries.txt")).write_text("\n".join(z.namelist()))
+                  with (root / (archive.name + ".notices.txt")).open("w") as out:
+                      for name in z.namelist():
+                          if name.endswith("/"): continue
+                          if re.search(r"license|notice|copyright|copying|manifest", name, re.I):
+                              print("\n=== " + name + " ===\n" + z.read(name).decode("utf-8", "replace"), file=out)
+                          elif name.endswith(".java"):
+                              src = z.read(name).decode("utf-8", "replace")
+                              header = src.split("package ", 1)[0]
+                              print("\n=== " + name + " ===\n" + header, file=out)
+                              for line in src.splitlines():
+                                  if re.search(r"copyright|license|creative commons|public domain", line, re.I):
+                                      print(line, file=out)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jsr305-3.0.2-license-evidence
+          path: evidence/
+          if-no-files-found: error
