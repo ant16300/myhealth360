@@ -27,8 +27,6 @@ import ru.health360.app.data.HealthDao
 import ru.health360.app.data.HealthDocument
 import com.googlecode.tesseract.android.TessBaseAPI
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 
 @Composable
 fun LabPhotoScreen(dao: HealthDao) {
@@ -48,7 +46,7 @@ fun LabPhotoScreen(dao: HealthDao) {
 
     fun recognize(uri: Uri) {
         busy = true
-        status = "Подготавливаю русскую языковую модель и распознаю текст…"
+        status = "Распознаю текст на устройстве…"
         Thread {
             var api: TessBaseAPI? = null
             var bitmap: android.graphics.Bitmap? = null
@@ -59,29 +57,7 @@ fun LabPhotoScreen(dao: HealthDao) {
                 if (!tessdataDir.exists() && !tessdataDir.mkdirs()) {
                     throw IllegalStateException("Не удалось создать каталог языковой модели")
                 }
-                fun ensureModel(language: String) {
-                    val model = File(tessdataDir, language + ".traineddata")
-                    if (model.exists() && model.length() >= 1_000_000L) return
-                    val connection = URL("https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/" + language + ".traineddata").openConnection() as HttpURLConnection
-                    connection.connectTimeout = 20000
-                    connection.readTimeout = 60000
-                    connection.instanceFollowRedirects = true
-                    try {
-                        connection.connect()
-                        if (connection.responseCode != HttpURLConnection.HTTP_OK) {
-                            throw IllegalStateException("Не удалось загрузить модель " + language + ". HTTP " + connection.responseCode)
-                        }
-                        val temp = File(tessdataDir, language + ".traineddata.tmp")
-                        connection.inputStream.use { input -> temp.outputStream().use { output -> input.copyTo(output) } }
-                        if (temp.length() < 1_000_000L) throw IllegalStateException("Файл модели " + language + " повреждён")
-                        if (model.exists()) model.delete()
-                        if (!temp.renameTo(model)) throw IllegalStateException("Не удалось сохранить модель " + language)
-                    } finally {
-                        connection.disconnect()
-                    }
-                }
-                ensureModel("rus")
-                ensureModel("eng")
+                OcrAssets.install(context, tessdataDir)
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 (context.contentResolver.openInputStream(uri) ?: error("Не удалось прочитать изображение")).use { BitmapFactory.decodeStream(it, null, bounds) }
                 require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Некорректное изображение" }
@@ -148,7 +124,7 @@ fun LabPhotoScreen(dao: HealthDao) {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Анализы по фото", style = MaterialTheme.typography.headlineSmall)
-        Text("Распознавание выполняется на устройстве. Русская языковая модель скачивается один раз при первом использовании и затем хранится в памяти приложения.", style = MaterialTheme.typography.bodyMedium)
+        Text("Распознавание выполняется на устройстве. Русская и английская языковые модели уже входят в приложение. Интернет не нужен.", style = MaterialTheme.typography.bodyMedium)
         Button(onClick = { picker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth(), enabled = !busy && !saving) {
             Text("Выбрать фото анализа")
         }

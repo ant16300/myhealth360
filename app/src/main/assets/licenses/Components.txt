@@ -5,7 +5,7 @@
 • AndroidX (Compose, Room, WorkManager, Health Connect и др.), Kotlin, kotlinx.coroutines, Gson — Apache License 2.0; исходные проекты: https://developer.android.com/jetpack/androidx , https://github.com/JetBrains/kotlin , https://github.com/Kotlin/kotlinx.coroutines , https://github.com/google/gson .
 • Tesseract4Android 4.9.0 — Apache License 2.0. Copyright (C) 2019 Adaptech s.r.o., Robert Pösel. https://github.com/adaptech-cz/Tesseract4Android/tree/4.9.0 .
 • Tesseract OCR — Apache License 2.0. https://github.com/tesseract-ocr/tesseract .
-• tessdata_fast (русские и английские OCR-веса) — Apache License 2.0. https://github.com/tesseract-ocr/tessdata_fast .
+• tessdata_fast 4.1.0, ревизия 65727574dfcd264acbb0c3e07860e4e9e9b22185 (русские и английские OCR-веса, включены в APK) — Apache License 2.0. https://github.com/tesseract-ocr/tessdata_fast .
 • Leptonica — лицензия BSD; точный текст приведён отдельно.
 • libpng — лицензия libpng; точный текст приведён отдельно.
 • libjpeg — лицензия Independent JPEG Group. This software is based in part on the work of the Independent JPEG Group.

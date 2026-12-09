@@ -1,3 +1,7 @@
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -67,3 +71,48 @@ dependencies {
     implementation("com.google.code.gson:gson:2.12.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
+
+/** Pin the exact licensed OCR data at build time, not when a patient opens a photograph. */
+val ocrAssets = layout.buildDirectory.dir("generated/ocrAssets")
+val prepareOcrAssets = tasks.register("prepareOcrAssets") {
+    val revision = "65727574dfcd264acbb0c3e07860e4e9e9b22185"
+    val models = mapOf("eng" to (4113088 to "bbef4675053b5b468cdb477053e28b1c698ba08e"),
+        "rus" to (3861738 to "b146cb2263acbc6383f8e92ea0ce759537687bb8"))
+    inputs.property("revision", revision)
+    inputs.property("modelBlobs", models.toString())
+    outputs.dir(ocrAssets)
+    doLast {
+        val dir = ocrAssets.get().dir("tessdata").asFile.apply { mkdirs() }
+        fun hash(file: File): String {
+            val digest = MessageDigest.getInstance("SHA-1")
+            digest.update(("blob " + file.length() + "\u0000").toByteArray(Charsets.UTF_8))
+            file.inputStream().use { input ->
+                val buffer = ByteArray(65536)
+                while (true) { val n = input.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) }
+            }
+            return digest.digest().joinToString("") { "%02x".format(it) }
+        }
+        models.forEach { (language, spec) ->
+            val file = dir.resolve("$language.traineddata")
+            if (!file.isFile || file.length() != spec.first.toLong() || hash(file) != spec.second) {
+                val tmp = dir.resolve("$language.tmp")
+                val connection = URL("https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/$revision/$language.traineddata").openConnection() as HttpURLConnection
+                connection.connectTimeout = 20000; connection.readTimeout = 60000; connection.instanceFollowRedirects = false
+                try {
+                    check(connection.responseCode == 200)
+                    connection.inputStream.use { input -> tmp.outputStream().use { out ->
+                        val buffer = ByteArray(65536); var total = 0L
+                        while (true) {
+                            val n = input.read(buffer); if (n < 0) break
+                            total += n; check(total <= spec.first); out.write(buffer, 0, n)
+                        }
+                    } }
+                    check(tmp.length() == spec.first.toLong() && hash(tmp) == spec.second) { "OCR data integrity check failed: $language" }
+                    java.nio.file.Files.move(tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                } finally { connection.disconnect(); tmp.delete() }
+            }
+        }
+    }
+}
+android.sourceSets.getByName("main").assets.srcDir(ocrAssets)
+tasks.named("preBuild").configure { dependsOn(prepareOcrAssets) }
