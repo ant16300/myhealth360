@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [main, prep/health-native-project, prep/health-2.0, prep/health-2.0-verified-integration, prep/health-2.0-ai-integration, prep/health-2.0-archive-verified, prep/health-2.0-final-regressions, prep/health-2.0-clean-release, prep/health-2.0-release-clean-signing, prep/health-2.0-healthconnect-notice, prep/health-2.0-publication-docs, prep/health-2.0-offline-gates, prep/health-2.0-archive-cleanup-gate]
+    branches: [main, prep/health-native-project, prep/health-2.0, prep/health-2.0-verified-integration, prep/health-2.0-ai-integration, prep/health-2.0-archive-verified, prep/health-2.0-final-regressions, prep/health-2.0-clean-release, prep/health-2.0-release-clean-signing, prep/health-2.0-healthconnect-notice, prep/health-2.0-publication-docs, prep/health-2.0-offline-gates, prep/health-2.0-archive-cleanup-gate, prep/health-2.0-final-audit-integration]
 permissions:
   contents: read
 concurrency:
@@ -80,7 +80,7 @@ jobs:
           unzip -p app/build/outputs/apk/debug/app-debug.apk assets/licenses/Components.txt | grep -F "Copyright (c) 2005 Brian Goetz"
           unzip -Z1 app/build/outputs/apk/debug/app-debug.apk > license-audit/apk-entries.txt
           grep -E '^lib/|^assets/licenses/|^META-INF/.*(LICENSE|NOTICE)' license-audit/apk-entries.txt > license-audit/packaged-notices-and-native-libraries.txt
-          for name in Components Apache-2.0 Tesseract Leptonica libpng IJG-libjpeg SQLCipher-Android SQLCipher-Core LibTomCrypt Checker-Qual Health-Connect-Protobuf DataStore-Protobuf; do
+          for name in Components JSR305-BSD Apache-2.0 Tesseract Leptonica libpng IJG-libjpeg SQLCipher-Android SQLCipher-Core LibTomCrypt Checker-Qual Health-Connect-Protobuf DataStore-Protobuf; do
             grep -Fx "assets/licenses/$name.txt" license-audit/apk-entries.txt
           done
       - uses: actions/upload-artifact@v4
@@ -212,7 +212,7 @@ jobs:
           path: diagnostics/
           if-no-files-found: ignore
   local-model:
-    if: github.ref == 'refs/heads/prep/health-2.0-ai-integration' || github.ref == 'refs/heads/prep/health-2.0' || github.ref == 'refs/heads/prep/health-2.0-archive-verified' || github.ref == 'refs/heads/prep/health-2.0-final-regressions' || github.ref == 'refs/heads/prep/health-2.0-clean-release' || github.ref == 'refs/heads/prep/health-2.0-release-clean-signing' || github.ref == 'refs/heads/prep/health-2.0-healthconnect-notice' || github.ref == 'refs/heads/prep/health-2.0-publication-docs' || github.ref == 'refs/heads/prep/health-2.0-offline-gates'
+    if: github.ref == 'refs/heads/prep/health-2.0-ai-integration' || github.ref == 'refs/heads/prep/health-2.0' || github.ref == 'refs/heads/prep/health-2.0-archive-verified' || github.ref == 'refs/heads/prep/health-2.0-final-regressions' || github.ref == 'refs/heads/prep/health-2.0-clean-release' || github.ref == 'refs/heads/prep/health-2.0-release-clean-signing' || github.ref == 'refs/heads/prep/health-2.0-healthconnect-notice' || github.ref == 'refs/heads/prep/health-2.0-publication-docs' || github.ref == 'refs/heads/prep/health-2.0-offline-gates' || github.ref == 'refs/heads/prep/health-2.0-final-audit-integration'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
