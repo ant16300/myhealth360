@@ -9,7 +9,7 @@ permissions:
 jobs:
   verify-signing:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -20,8 +20,9 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import json, pathlib, subprocess
+          import json, pathlib, subprocess, time
           approval = json.loads(pathlib.Path("release-approval.json").read_text())
+          assert approval.get("publish") is True, "Publication not authorized"
           sha = approval["tested_sha"]
           assert sha == "16da0b0b37d48efc1dc284f1d0e5b6ffca69b626", "Unexpected tested commit"
           changes = subprocess.check_output(["git","diff","--name-only",sha,"HEAD"], text=True).splitlines()
@@ -32,8 +33,16 @@ jobs:
               (48522835306, {"verify-signing"}),
               (48522835464, {"traffic"})
           ]:
-              data = json.loads(subprocess.check_output(["gh","api",f"repos/ant16300/myhealth360/actions/runs/{run}"]))
-              assert data["head_sha"] == sha and data["status"] == "completed" and data["conclusion"] == "success", run
+              deadline = time.monotonic() + 1200
+              while True:
+                  data = json.loads(subprocess.check_output(["gh","api",f"repos/ant16300/myhealth360/actions/runs/{run}"]))
+                  assert data["head_sha"] == sha, (run, "Wrong tested commit")
+                  if data["status"] == "completed":
+                      assert data["conclusion"] == "success", (run, data["conclusion"])
+                      break
+                  assert time.monotonic() < deadline, (run, "Checks not complete")
+                  print(f"Waiting for required run {run}: {data['status']}", flush=True)
+                  time.sleep(20)
               items = json.loads(subprocess.check_output(["gh","api",f"repos/ant16300/myhealth360/actions/runs/{run}/jobs?per_page=100"]))["jobs"]
               assert jobs <= {j["name"] for j in items if j["conclusion"] == "success"}, run
           print("All required candidate checks passed.")
