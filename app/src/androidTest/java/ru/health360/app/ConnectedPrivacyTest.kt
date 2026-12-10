@@ -46,6 +46,8 @@ class ConnectedPrivacyTest {
             device.wait(Until.hasObject(By.text("Ещё")), 30_000))
         OcrOfflineTest().bundledLanguagesInitializeWithoutDownloads()
         DoctorReportDeviceTest().longRussianNoteWrapsAcrossPages()
+        DocumentStoreTest().independentCopySurvivesSourceDeletion()
+        StreamArchiveTest().restoreLargerArchiveAndRejectTamperedFileBeforeChangingDiary()
         SystemClock.sleep(5_000)
         val after = bytes()
         println("Local operations UID traffic: TX=" + (after.first-before.first) + " RX=" + (after.second-before.second))
