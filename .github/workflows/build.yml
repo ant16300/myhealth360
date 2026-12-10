@@ -12,7 +12,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [main, prep/health-native-project, prep/health-2.0, prep/health-2.0-verified-integration, prep/health-2.0-ai-integration, prep/health-2.0-archive-verified, prep/health-2.0-final-regressions, prep/health-2.0-clean-release, prep/health-2.0-release-clean-signing, prep/health-2.0-healthconnect-notice, prep/health-2.0-publication-docs, prep/health-2.0-offline-gates, prep/health-2.0-archive-cleanup-gate, prep/health-2.0-final-audit-integration, prep/health-2.0-release-integration, prep/health-2.0-document-size-preflight, prep/health-2.0-final-candidate]
+    branches: [main, prep/health-native-project, prep/health-2.0, prep/health-2.0-verified-integration, prep/health-2.0-ai-integration, prep/health-2.0-archive-verified, prep/health-2.0-final-regressions, prep/health-2.0-clean-release, prep/health-2.0-release-clean-signing, prep/health-2.0-healthconnect-notice, prep/health-2.0-publication-docs, prep/health-2.0-offline-gates, prep/health-2.0-archive-cleanup-gate, prep/health-2.0-final-audit-integration, prep/health-2.0-release-integration, prep/health-2.0-document-size-preflight, prep/health-2.0-final-candidate, prep/health-2.0-fresh-db-recovery]
 permissions:
   contents: read
 concurrency:
@@ -231,7 +231,7 @@ jobs:
           path: diagnostics/
           if-no-files-found: ignore
   local-model:
-    if: github.ref == 'refs/heads/prep/health-2.0-ai-integration' || github.ref == 'refs/heads/prep/health-2.0' || github.ref == 'refs/heads/prep/health-2.0-archive-verified' || github.ref == 'refs/heads/prep/health-2.0-final-regressions' || github.ref == 'refs/heads/prep/health-2.0-clean-release' || github.ref == 'refs/heads/prep/health-2.0-release-clean-signing' || github.ref == 'refs/heads/prep/health-2.0-healthconnect-notice' || github.ref == 'refs/heads/prep/health-2.0-publication-docs' || github.ref == 'refs/heads/prep/health-2.0-offline-gates' || github.ref == 'refs/heads/prep/health-2.0-final-audit-integration' || github.ref == 'refs/heads/prep/health-2.0-final-candidate'
+    if: github.ref == 'refs/heads/prep/health-2.0-ai-integration' || github.ref == 'refs/heads/prep/health-2.0' || github.ref == 'refs/heads/prep/health-2.0-archive-verified' || github.ref == 'refs/heads/prep/health-2.0-final-regressions' || github.ref == 'refs/heads/prep/health-2.0-clean-release' || github.ref == 'refs/heads/prep/health-2.0-release-clean-signing' || github.ref == 'refs/heads/prep/health-2.0-healthconnect-notice' || github.ref == 'refs/heads/prep/health-2.0-publication-docs' || github.ref == 'refs/heads/prep/health-2.0-offline-gates' || github.ref == 'refs/heads/prep/health-2.0-final-audit-integration' || github.ref == 'refs/heads/prep/health-2.0-final-candidate' || github.ref == 'refs/heads/prep/health-2.0-fresh-db-recovery'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
