@@ -89,3 +89,7 @@ Actions 48429029376, artifact 16347580495; SHA-256 ZIP b0d020ec189da35129ed9db65
 ### Health Connect — подтверждение исходной зависимости
 
 Actions 48497466891, job 148983205628, artifact 16377352120: получены build.gradle и libs.versions.toml из AndroidX revision 498142189ccc4299e3f4ad2b998a27686431272d через android.googlesource.com. Build metadata: repackage(libs.protobufLite); protobufLite = com.google.protobuf:protobuf-javalite; protobuf = 4.28.2. Исходный LICENSE Protobuf v28.2 (blob 19b305b00060a774a9180fb916c14b49edb2008f) точно совпадает с уже включённым DataStore-Protobuf.txt. В Components.txt добавлено уведомление Copyright 2008 Google Inc. и ссылка на общий текст; исходный Health-Connect-Protobuf.txt сохранён. Требуется повторная проверка включения уведомлений в итоговый APK; это не завершает общий лицензионный аудит.
+
+### JSR305 — исходное уведомление BSD
+
+Actions 48511467695, job 149030533103: оригинальный текст ri/LICENSE получен из chromium.googlesource.com/external/jsr-305, ревизия fdfdc61084f5084c0ea2fd344c3840c4bda3e893. Copyright (c) 2007-2009, JSR305 expert group. SHA-256 исходного файла fb9bdee1ef51ee85a17d04fda7fbf0ea2af92454b151a252c13cea7a720f3a8b. Текст добавлен в assets/licenses/JSR305-BSD.txt и офлайн-перечень; сохранены ранее найденные Apache 2.0 и JCIP CC BY 2.5. Это дополнительная атрибуция исходной реализации, не подтверждение идентичности Maven JAR исходникам или полного правового аудита.
