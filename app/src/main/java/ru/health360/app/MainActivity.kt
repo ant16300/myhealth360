@@ -996,7 +996,8 @@ data class BackupPayload(
             licenseFiles.forEach { (name, label) ->
                 TextButton(onClick = { licenseName = name }, modifier = Modifier.fillMaxWidth()) { Text(label) }
             }
-            Text("© Антон Ильинов", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+            Text("© 2026 Антон Ильинов. Все права защищены.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+            Text("Уведомление относится к собственным материалам приложения в пределах принадлежащих автору прав. Сторонние компоненты распространяются на условиях их собственных лицензий.", color = Muted, fontSize = 11.sp)
         }
     }
 }
