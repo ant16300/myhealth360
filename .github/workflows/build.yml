@@ -3,7 +3,7 @@ run-name: Моё здоровье — сборка Android
 on:
   workflow_dispatch:
   push:
-    branches: [main, prep/health-native-project, prep/health-2.0, prep/health-2.0-verified-integration, prep/health-2.0-ai-integration, prep/health-2.0-ocr-form-regression]
+    branches: [main, prep/health-native-project, prep/health-2.0, prep/health-2.0-verified-integration, prep/health-2.0-ai-integration, prep/health-2.0-ocr-form-regression, prep/health-2.0-ocr-parser-regression]
 permissions:
   contents: read
 concurrency:
