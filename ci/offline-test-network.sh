@@ -1,7 +1,17 @@
 #!/usr/bin/env bash
 # Sourced only by disposable emulator jobs; never changes a user's device.
 disable_test_network() {
-    adb shell cmd connectivity airplane-mode enable
+    local sdk
+    sdk="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
+    [[ "$sdk" =~ ^[0-9]+$ ]]
+    if (( sdk < 30 )); then
+        # Older Android lacks the connectivity airplane-mode shell command.
+        # Disposable emulator only: set the legacy global flag and broadcast.
+        adb shell settings put global airplane_mode_on 1
+        adb shell am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true
+    else
+        adb shell cmd connectivity airplane-mode enable
+    fi
     adb shell svc wifi disable
     adb shell svc data disable
     sleep 5
