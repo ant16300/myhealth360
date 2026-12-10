@@ -29,6 +29,24 @@ class DocumentStoreTest {
             assertEquals("Synthetic note", row.note)
             assertTrue(original.delete())
             assertArrayEquals(expected, ctx.contentResolver.openInputStream(Uri.parse(row.uri))!!.use { it.readBytes() })
+            // A rejected import must neither create a database row nor leave a private copy.
+            val empty = File(dir, UUID.randomUUID().toString() + ".png").apply { writeBytes(byteArrayOf()) }
+            try {
+                val rowsBefore = dao.exportDocuments().map { it.id }.toSet()
+                val filesBefore = dir.list()?.toSet().orEmpty()
+                val emptyUri = FileProvider.getUriForFile(ctx, ctx.packageName + ".archive", empty)
+                val failure = runCatching { DocumentStore.add(ctx, dao, emptyUri, "Empty test document") }
+                assertTrue("Empty documents must be rejected", failure.isFailure)
+                assertEquals(rowsBefore, dao.exportDocuments().map { it.id }.toSet())
+                assertEquals(filesBefore, dir.list()?.toSet().orEmpty())
+
+                val invalidSource = runCatching { DocumentStore.add(ctx, dao, Uri.fromFile(empty), "Invalid source") }
+                assertTrue("Non-content URIs must be rejected", invalidSource.isFailure)
+                assertEquals(rowsBefore, dao.exportDocuments().map { it.id }.toSet())
+                assertEquals(filesBefore, dir.list()?.toSet().orEmpty())
+            } finally {
+                empty.delete()
+            }
         } finally {
             original.delete()
             row?.let { dao.deleteDocument(it.id); ArchiveBackup.deleteOwned(ctx, it.uri) }
