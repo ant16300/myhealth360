@@ -61,14 +61,12 @@ internal object NativeModel {
     private suspend fun infer(context: Context, question: String, diagnostic: Boolean): String? = withContext(Dispatchers.IO) {
         if (!supported(context) || !installed(context)) return@withContext null
         val safe = question.take(400).replace("<", " ").replace(">", " ").replace("\n", " ")
-        // Keep category descriptions in the same language as the diary request.
-        // Explicit chat turns reduce ambiguity between examples and the new query.
+        // Balanced examples use an identical answer prefix for every category.
+        // Never feed diary measurements or medication records to the model.
         val prompt = buildString {
-            append("<|im_start|>system\nОпредели тему запроса к личному дневнику. Ответь одной цифрой. Не отвечай на сам вопрос.\n")
-            append("0 — посторонняя тема, диагноз, лечение или совет; 1 — артериальное давление, АД; 2 — пульс, ЧСС, сердечный ритм; 3 — вес, масса тела; 4 — сон; 5 — обхват талии; 6 — записи о приёме лекарств; 7 — общая сводка дневника. Если запрос не о записях дневника, выбери 0.<|im_end|>\n")
-            append("<|im_start|>user\nМои измерения за сегодня<|im_end|>\n<|im_start|>assistant\n7<|im_end|>\n")
-            append("<|im_start|>user\nПосоветуй таблетки<|im_end|>\n<|im_start|>assistant\n0<|im_end|>\n")
-            append("<|im_start|>user\n").append(safe).append("<|im_end|>\n<|im_start|>assistant\n")
+            append("<|im_start|>system\nВыбери код темы запроса к дневнику здоровья. Не отвечай на вопрос. Если просят совет, диагноз или лечение либо вопрос не о дневнике, код 0. Коды:\n0 — другое; 1 — артериальное давление; 2 — пульс и частота сердечных сокращений; 3 — вес; 4 — сон; 5 — талия; 6 — записи о лекарствах; 7 — сводка всех записей.<|im_end|>\n")
+            append("<|im_start|>user\nПримеры:\nКак менялись показания тонометра? Код: 1\nСредняя ЧСС за месяц? Код: 2\nДинамика массы тела? Код: 3\nСколько часов сна было? Код: 4\nОкружность живота за месяц? Код: 5\nКакие препараты отмечены в дневнике? Код: 6\nОбзор всех измерений? Код: 7\nЧто выпить от головной боли? Код: 0\nНовый запрос: ")
+            append(safe).append("<|im_end|>\n<|im_start|>assistant\nКод: ")
         }
         val output = generate(file(context).absolutePath.toByteArray(Charsets.UTF_8), prompt.toByteArray(Charsets.UTF_8), diagnostic)
             ?.toString(Charsets.UTF_8) ?: return@withContext null
