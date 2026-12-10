@@ -147,18 +147,24 @@ abstract class HealthDatabase : RoomDatabase() {
             val marker = java.io.File(stateDir, "committed")
             check(!marker.exists() || destination.isFile) { "Committed encrypted diary unavailable" }
             val envelope = DatabaseKeyEnvelope(java.io.File(stateDir, "key-envelope"), "health360-db-wrap-v1")
-            val key = DatabaseCipherMigration.prepare(source, destination, envelope)
+            val markerExists = listOf("", ".bak", ".new").any { java.io.File(marker.path + it).exists() }
+            val fresh = !markerExists && !source.exists()
+            val key = DatabaseCipherMigration.prepareFreshAware(source, destination, envelope, fresh)
             var room: HealthDatabase? = null
             try {
                 room = Room.databaseBuilder(context, HealthDatabase::class.java, name)
                     .openHelperFactory(PreservingCipherFactory(key))
                     .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .apply { if (fresh) setJournalMode(RoomDatabase.JournalMode.TRUNCATE) }
                     .build()
                 val opened = room.openHelper.writableDatabase
                 opened.query("PRAGMA integrity_check").use { cursor ->
                     check(cursor.moveToFirst() && cursor.getString(0) == "ok" && !cursor.moveToNext())
                 }
-                check(destination.isFile)
+                opened.query("PRAGMA wal_checkpoint(FULL)").use { cursor ->
+                    check(cursor.moveToFirst() && cursor.getInt(0) == 0) { "Encrypted diary checkpoint failed" }
+                }
+                check(destination.isFile && destination.length() > 0) { "Encrypted diary not persisted" }
                 val atomic = android.util.AtomicFile(marker)
                 val stream = atomic.startWrite()
                 try {
