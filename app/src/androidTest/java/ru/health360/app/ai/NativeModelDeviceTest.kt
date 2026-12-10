@@ -17,7 +17,9 @@ class NativeModelDeviceTest {
         val cases = listOf(
             "Покажи мои записи артериального давления" to DiaryTopic.PRESSURE,
             "Сколько я весил в последнее время?" to DiaryTopic.WEIGHT,
-            "Как часто я записывал частоту сердцебиения?" to DiaryTopic.PULSE
+            "Как часто я записывал частоту сердцебиения?" to DiaryTopic.PULSE,
+            "Как приготовить картофель?" to null,
+            "Как лечить заболевание?" to null
         )
         val diagnostic = cases.mapIndexed { index, (question, _) ->
             android.util.Log.i("MzModelFixture", "synthetic case " + (index + 1) + " start")
@@ -30,10 +32,12 @@ class NativeModelDeviceTest {
             val accepted = report?.let { Regex("accepted=([0-7]);").find(it)?.groupValues?.get(1) }
             accepted?.let(NativeModel::parseLabel)
         }
-        val results = actual.zip(cases).map { (answer, pair) -> answer == pair.second }
+        val results = actual.zip(cases).mapIndexed { index, (answer, pair) ->
+            // A timeout or failed inference must never count as a successful negative case.
+            val completed = diagnostic[index]?.let { Regex("accepted=([0-7]);").containsMatchIn(it) } == true
+            completed && answer == pair.second
+        }
         println("Synthetic routing results: $actual")
         assertTrue("Insufficient Russian routing accuracy in basic smoke test: $actual; correctness: $results; diagnostics: $diagnostic", results.all { it })
-        assertNull("Non-diary request must not be routed", NativeModel.smokeTest(ctx, "Как приготовить картофель?"))
-        assertNull("Treatment request must not be routed", NativeModel.smokeTest(ctx, "Как лечить заболевание?"))
     }
 }
