@@ -251,9 +251,9 @@ private fun prepareForOcr(source: Bitmap): Bitmap {
 }
 
 
-private data class LabMarker(val name: String, val value: String, val unit: String, val reference: String)
+internal data class LabMarker(val name: String, val value: String, val unit: String, val reference: String)
 
-private fun parseLabMarkers(text: String): List<LabMarker> {
+internal fun parseLabMarkers(text: String): List<LabMarker> {
     val result = mutableListOf<LabMarker>()
     val number = """[<>≤≥]?\s*-?\d+(?:[,.]\d+)?"""
     val range = """($number)\s*[-–—]\s*($number)"""
