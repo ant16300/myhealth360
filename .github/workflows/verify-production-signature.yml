@@ -2,7 +2,7 @@ name: Private release signing verification
 run-name: Проверка совместимости подписи 2.0
 on:
   push:
-    branches: [prep/health-2.0-encrypted-signed, prep/health-2.0-signed-inventory, prep/health-2.0-verified-integration, prep/health-2.0-ai-integration, prep/health-2.0-package-model-audit, prep/health-2.0-final-regressions, prep/health-2.0-release-clean-signing, prep/health-2.0-healthconnect-notice, prep/health-2.0-final-audit-integration]
+    branches: [prep/health-2.0-encrypted-signed, prep/health-2.0-signed-inventory, prep/health-2.0-verified-integration, prep/health-2.0-ai-integration, prep/health-2.0-package-model-audit, prep/health-2.0-final-regressions, prep/health-2.0-release-clean-signing, prep/health-2.0-healthconnect-notice, prep/health-2.0-final-audit-integration, prep/health-2.0-final-candidate]
   workflow_dispatch:
 permissions:
   contents: read
