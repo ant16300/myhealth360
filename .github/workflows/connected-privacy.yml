@@ -1,7 +1,7 @@
 name: Connected privacy verification
 on:
   push:
-    branches: [prep/health-2.0-network-audit, prep/health-2.0-final-audit-integration]
+    branches: [prep/health-2.0-network-audit, prep/health-2.0-final-audit-integration, prep/health-2.0-archive-traffic]
   workflow_dispatch:
 permissions:
   contents: read
