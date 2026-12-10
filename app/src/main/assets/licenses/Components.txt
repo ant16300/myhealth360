@@ -18,7 +18,7 @@
 • Checker Framework qualifiers (checker-qual 3.12.0) — MIT. Copyright 2004-present by the Checker Framework developers. Полный текст: Checker-Qual.txt. https://github.com/typetools/checker-framework/blob/checker-framework-3.12.0/checker-qual/LICENSE.txt
 • Guava 31.1-android, Error Prone annotations 2.36.0, JSpecify 1.0.0 — Apache License 2.0, тексты подтверждены по тегам исходных проектов. https://github.com/google/guava/tree/v31.1 ; https://github.com/google/error-prone/tree/v2.36.0 ; https://github.com/jspecify/jspecify/tree/v1.0.0 . Дополнительные NOTICE и фактические версии окончательного APK требуют сверки.
 
-• AndroidX Health Connect external protobuf 1.1.0 — BSD-style, точный текст извлечён из фактически разрешённого артефакта: Health-Connect-Protobuf.txt. Дополнительное уведомление об авторских правах необходимо уточнить по исходникам; в извлечённом файле отдельная строка copyright отсутствует.
+• AndroidX Health Connect external protobuf 1.1.0 — BSD-style, точный текст извлечён из фактически разрешённого артефакта: Health-Connect-Protobuf.txt. По build.gradle и каталогу версий AndroidX ревизии 498142189ccc4299e3f4ad2b998a27686431272d переупаковывается protobuf-javalite 4.28.2. Copyright 2008 Google Inc. Полный текст исходной лицензии Protobuf v28.2 (общий также для DataStore): DataStore-Protobuf.txt. https://github.com/protocolbuffers/protobuf/blob/v28.2/LICENSE . Оригинальный текст из артефакта сохранён без изменений.
 
 • AndroidX DataStore preferences external protobuf 1.1.3 — repackaged protobuf-javalite 4.28.2, BSD-3-Clause. Copyright 2008 Google Inc. Полный текст исходной лицензии: DataStore-Protobuf.txt. https://github.com/protocolbuffers/protobuf/blob/v28.2/LICENSE
 
