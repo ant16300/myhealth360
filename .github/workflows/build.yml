@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [main, prep/health-native-project, prep/health-2.0, prep/health-2.0-verified-integration, prep/health-2.0-ai-integration, prep/health-2.0-archive-verified, prep/health-2.0-final-regressions, prep/health-2.0-clean-release, prep/health-2.0-release-clean-signing]
+    branches: [main, prep/health-native-project, prep/health-2.0, prep/health-2.0-verified-integration, prep/health-2.0-ai-integration, prep/health-2.0-archive-verified, prep/health-2.0-final-regressions, prep/health-2.0-clean-release, prep/health-2.0-release-clean-signing, prep/health-2.0-healthconnect-notice]
 permissions:
   contents: read
 concurrency:
@@ -212,7 +212,7 @@ jobs:
           path: diagnostics/
           if-no-files-found: ignore
   local-model:
-    if: github.ref == 'refs/heads/prep/health-2.0-ai-integration' || github.ref == 'refs/heads/prep/health-2.0' || github.ref == 'refs/heads/prep/health-2.0-archive-verified' || github.ref == 'refs/heads/prep/health-2.0-final-regressions' || github.ref == 'refs/heads/prep/health-2.0-clean-release' || github.ref == 'refs/heads/prep/health-2.0-release-clean-signing'
+    if: github.ref == 'refs/heads/prep/health-2.0-ai-integration' || github.ref == 'refs/heads/prep/health-2.0' || github.ref == 'refs/heads/prep/health-2.0-archive-verified' || github.ref == 'refs/heads/prep/health-2.0-final-regressions' || github.ref == 'refs/heads/prep/health-2.0-clean-release' || github.ref == 'refs/heads/prep/health-2.0-release-clean-signing' || github.ref == 'refs/heads/prep/health-2.0-healthconnect-notice'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
