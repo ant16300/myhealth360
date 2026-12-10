@@ -18,7 +18,11 @@ internal object DatabaseCipherMigration {
     private val tableName = Regex("[A-Za-z_][A-Za-z0-9_]*")
 
     fun prepare(source: File, destination: File, envelope: DatabaseKeyEnvelope,
-                beforeCommit: () -> Unit = {}): ByteArray = synchronized(lock) {
+                beforeCommit: () -> Unit = {}): ByteArray =
+        prepareFreshAware(source, destination, envelope, false, beforeCommit)
+
+    fun prepareFreshAware(source: File, destination: File, envelope: DatabaseKeyEnvelope,
+                         allowUncommittedEmpty: Boolean, beforeCommit: () -> Unit = {}): ByteArray = synchronized(lock) {
         require(source.canonicalFile != destination.canonicalFile)
         require(source.canonicalFile.parentFile == destination.canonicalFile.parentFile)
         val parent = requireNotNull(destination.parentFile)
@@ -28,6 +32,15 @@ internal object DatabaseCipherMigration {
         try {
             System.loadLibrary("sqlcipher")
             if (destination.exists()) {
+                // A process interrupted during first creation may leave an empty
+                // SQLite file. Reuse the authenticated existing key and let Room
+                // initialize that file only when nothing could contain diary data.
+                // No file is deleted and no missing key is regenerated.
+                if (allowUncommittedEmpty && destination.isFile && destination.length() == 0L &&
+                    !source.exists() && !pending.exists() &&
+                    listOf(source, destination, pending).all { file ->
+                        listOf("-wal", "-shm", "-journal").none { File(file.path + it).exists() }
+                    }) return@synchronized key
                 verify(destination, key)
                 return@synchronized key
             }
