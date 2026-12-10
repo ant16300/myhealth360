@@ -4,7 +4,9 @@ pkg=ru.health360.app
 candidate=app/build/outputs/apk/release/app-release.apk
 # Fresh disposable emulator; no re-signing or installation of historical APKs.
 adb install --no-incremental "$candidate"
-adb shell dumpsys package "$pkg" | grep -F 'versionName=2.0.0-alpha01'
+expected_version=$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"(2\.0\.0(-alpha01)?)"[[:space:]]*$/\1/p' app/build.gradle.kts)
+test -n "$expected_version"
+adb shell dumpsys package "$pkg" | tr -d '\r' | grep -E "^[[:space:]]*versionName=" | grep -Fx "    versionName=$expected_version" || { adb shell dumpsys package "$pkg" | tr -d '\r' | sed -nE 's/^[[:space:]]*versionName=([^[:space:]]+)[[:space:]]*$/\1/p' | grep -Fx "$expected_version"; }
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 if [[ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 33 ]]; then
