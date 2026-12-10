@@ -12,7 +12,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [main, prep/health-native-project, prep/health-2.0, prep/health-2.0-verified-integration, prep/health-2.0-ai-integration, prep/health-2.0-archive-verified, prep/health-2.0-final-regressions, prep/health-2.0-clean-release, prep/health-2.0-release-clean-signing, prep/health-2.0-healthconnect-notice, prep/health-2.0-publication-docs, prep/health-2.0-offline-gates, prep/health-2.0-archive-cleanup-gate, prep/health-2.0-final-audit-integration]
+    branches: [main, prep/health-native-project, prep/health-2.0, prep/health-2.0-verified-integration, prep/health-2.0-ai-integration, prep/health-2.0-archive-verified, prep/health-2.0-final-regressions, prep/health-2.0-clean-release, prep/health-2.0-release-clean-signing, prep/health-2.0-healthconnect-notice, prep/health-2.0-publication-docs, prep/health-2.0-offline-gates, prep/health-2.0-archive-cleanup-gate, prep/health-2.0-final-audit-integration, prep/health-2.0-release-integration]
 permissions:
   contents: read
 concurrency:
