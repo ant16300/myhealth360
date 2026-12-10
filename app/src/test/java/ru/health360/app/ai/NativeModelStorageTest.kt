@@ -10,4 +10,12 @@ class NativeModelStorageTest {
         assertTrue(NativeModel.enoughStorage(1_350_000_000L))
         assertTrue(NativeModel.enoughStorage(2_000_000_000L))
     }
+    @Test fun respectsSystemMemoryPressure() {
+        assertFalse(NativeModel.canStartInference(true, 2_000_000_000L, 500_000_000L))
+        assertFalse(NativeModel.canStartInference(false, 500_000_000L, 500_000_000L))
+        assertFalse(NativeModel.canStartInference(false, 499_999_999L, 500_000_000L))
+        assertFalse(NativeModel.canStartInference(false, 0L, 0L))
+        assertFalse(NativeModel.canStartInference(false, 1_000_000_000L, -1L))
+        assertTrue(NativeModel.canStartInference(false, 2_000_000_000L, 500_000_000L))
+    }
 }
