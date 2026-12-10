@@ -1,0 +1,6 @@
+{
+  "publish": true,
+  "version": "2.0.0",
+  "tested_sha": "16da0b0b37d48efc1dc284f1d0e5b6ffca69b626",
+  "decision": "Owner approved publication after automated checks; physical device testing follows release."
+}
