@@ -1,0 +1,29 @@
+name: Health Connect upstream license evidence
+on:
+  push:
+    branches: [prep/health-2.0-healthconnect-license-evidence]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Fetch exact AndroidX revision linked from official release notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          base=https://android.googlesource.com/platform/frameworks/support/+/498142189ccc4299e3f4ad2b998a27686431272d
+          for p in health/connect/connect-client-external-protobuf/build.gradle gradle/libs.versions.toml; do
+            curl -fsSL --retry 2 --max-time 60 "$base/$p?format=TEXT" | base64 --decode > "evidence/$(basename "$p")"
+          done
+          sha256sum evidence/* > evidence/SHA256SUMS
+          grep -inE 'protobuf|shadow|relocat' evidence/build.gradle evidence/libs.versions.toml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: healthconnect-source-evidence
+          path: evidence/
+          if-no-files-found: error
