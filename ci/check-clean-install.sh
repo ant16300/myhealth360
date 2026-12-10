@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+package=ru.health360.app
+root="$(mktemp -d)"
+trap 'rm -rf "$root"' EXIT
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
+adb install --no-incremental app/build/outputs/apk/debug/app-debug.apk
+adb install -t --no-incremental app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell am instrument -w -e class ru.health360.app.CleanInstallFixtureTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/seed.log"
+grep -F 'OK (1 test)' "$root/seed.log"
+
+# Verify the new full-archive backup on the candidate only.
+adb shell am instrument -w -e class ru.health360.app.ArchiveRestoreTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/archive.log"
+grep -F 'OK (1 test)' "$root/archive.log"
+
+# Verify that a streamed encrypted backup can restore documents larger than the previous limit.
+adb shell am instrument -w -e class ru.health360.app.StreamArchiveTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/stream-archive.log"
+grep -F 'OK (1 test)' "$root/stream-archive.log"
+
+# Verify both bundled OCR languages initialize without a network download.
+adb shell am instrument -w -e class ru.health360.app.ai.OcrOfflineTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/ocr-offline.log"
+grep -F 'OK (1 test)' "$root/ocr-offline.log"
+
+# Verify independent copies of newly imported medical documents.
+adb shell am instrument -w -e class ru.health360.app.DocumentStoreTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/document-copy.log"
+grep -F 'OK (1 test)' "$root/document-copy.log"
+
+# Verify paginated report creation on Android.
+adb shell am instrument -w -e class ru.health360.app.DoctorReportDeviceTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/report.log"
+grep -F 'OK (1 test)' "$root/report.log"
+
+# Verify image orientation before OCR, including mirrored camera EXIF variants.
+adb shell am instrument -w -e class ru.health360.app.ai.OcrOrientationTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/ocr-orientation.log"
+grep -F 'OK (1 test)' "$root/ocr-orientation.log"
+
+# Verify non-destructive Room adapter and actual crypto provider on the candidate.
+adb shell am instrument -w -e class ru.health360.app.PreservingCipherFactoryTest ru.health360.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$root/cipher-safe-open.log"
+grep -F 'OK (1 test)' "$root/cipher-safe-open.log"
