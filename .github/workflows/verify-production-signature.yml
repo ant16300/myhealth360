@@ -76,7 +76,9 @@ jobs:
           done
           cmp "$RUNNER_TEMP/1.7.5-certificates.txt" "$RUNNER_TEMP/candidate-certificates.txt"
           cmp "$RUNNER_TEMP/1.7.6-certificates.txt" "$RUNNER_TEMP/candidate-certificates.txt"
-          grep -F "versionCode='18' versionName='2.0.0-alpha01'" "$RUNNER_TEMP/candidate-badging.txt"
+          EXPECTED_VERSION=$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"(2\.0\.0(-alpha01)?)"[[:space:]]*$/\1/p' app/build.gradle.kts)
+          test -n "$EXPECTED_VERSION"
+          grep -F "versionCode='18' versionName='$EXPECTED_VERSION'" "$RUNNER_TEMP/candidate-badging.txt"
           echo "Both prior published APKs and the candidate have identical signing certificates."
       - name: Audit production-signed package contents
         run: |
