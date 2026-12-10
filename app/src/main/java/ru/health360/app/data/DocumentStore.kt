@@ -25,6 +25,15 @@ internal object DocumentStore {
             val extension = extensions[mime] ?: error("Формат не поддерживается")
             val name = title ?: resolver.query(source, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                 ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "Медицинский документ"
+            // Metadata is an optimization, not a trusted size limit. Some providers
+            // omit SIZE or do not implement queries; always enforce the streamed cap.
+            val declaredSize = try {
+                resolver.query(source, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                    val index = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (index >= 0 && cursor.moveToFirst() && !cursor.isNull(index)) cursor.getLong(index) else null
+                }
+            } catch (_: Exception) { null }
+            require(declaredSize == null || declaredSize <= maxBytes) { "Размер файла превышает 100 МиБ" }
             val dir = File(context.filesDir, "restored_archive")
             require(dir.isDirectory || dir.mkdirs()) { "Не удалось создать архив" }
             val file = File(dir, UUID.randomUUID().toString() + "." + extension)
