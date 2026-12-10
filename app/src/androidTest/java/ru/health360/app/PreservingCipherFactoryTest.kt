@@ -57,6 +57,49 @@ class PreservingCipherFactoryTest {
             finally { runCatching { invalid.close() } }
             assertTrue(damaged.isFile)
             assertArrayEquals(corrupt,damaged.readBytes())
+
+            // Simulate process interruption before a fresh Room database has a schema.
+            // Recovery may reuse the authenticated key only with an empty file and
+            // no plaintext database, pending migration, or SQLite sidecars.
+            val freshName = "cipher-fresh-$id.db"
+            val fresh = ctx.getDatabasePath(freshName)
+            val absentSource = ctx.getDatabasePath("cipher-absent-$id.db")
+            val envelopeFile = java.io.File(ctx.noBackupFilesDir, "cipher-test-envelope-$id")
+            val alias = "cipher-test-$id"
+            val envelope = DatabaseKeyEnvelope(envelopeFile, alias)
+            val existingKey = envelope.loadOrCreate(false)
+            val sidecar = java.io.File(fresh.path + "-wal")
+            try {
+                assertTrue(fresh.createNewFile())
+                assertTrue(runCatching {
+                    DatabaseCipherMigration.prepare(absentSource, fresh, envelope)
+                }.isFailure)
+                assertEquals(0L, fresh.length())
+                sidecar.writeBytes(byteArrayOf(1))
+                assertTrue(runCatching {
+                    DatabaseCipherMigration.prepareFreshAware(absentSource, fresh, envelope, true)
+                }.isFailure)
+                assertArrayEquals(byteArrayOf(1), sidecar.readBytes())
+                assertTrue(sidecar.delete())
+                val recovered = DatabaseCipherMigration.prepareFreshAware(absentSource, fresh, envelope, true)
+                try {
+                    assertArrayEquals(existingKey, recovered)
+                    val initialized = room(freshName, recovered)
+                    try {
+                        initialized.dao().addMeasurement(Measurement(id=43,type="Пульс",value1=71.0,unit="уд/мин"))
+                        assertEquals(43L, initialized.dao().exportMeasurements().single().id)
+                    } finally { initialized.close() }
+                    assertTrue(fresh.length() > 0L)
+                    val verified = DatabaseCipherMigration.prepare(absentSource, fresh, envelope)
+                    try { assertArrayEquals(existingKey, verified) } finally { verified.fill(0) }
+                } finally { recovered.fill(0) }
+            } finally {
+                existingKey.fill(0)
+                ctx.deleteDatabase(freshName)
+                sidecar.delete()
+                android.util.AtomicFile(envelopeFile).delete()
+                java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null); deleteEntry(alias) }
+            }
         } finally {
             key.fill(0); invalidKey.fill(0)
             for (file in listOf(name,wrongName,damagedName)) ctx.deleteDatabase(file)
