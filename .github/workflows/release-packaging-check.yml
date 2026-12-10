@@ -1,0 +1,40 @@
+name: Release packaging workflow checks
+on:
+  push:
+    branches: [prep/health-2.0-release-packaging]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate release shell blocks and version gate
+        run: |
+          python3 - <<'PY'
+          import re, subprocess, pathlib, yaml, tempfile
+          paths = [".github/workflows/build.yml", ".github/workflows/verify-production-signature.yml"]
+          for path in paths:
+              data = yaml.safe_load(pathlib.Path(path).read_text())
+              for job in data["jobs"].values():
+                  for step in job.get("steps", []):
+                      if "run" not in step:
+                          continue
+                      script = re.sub(r"\$\{\{.*?\}\}", "test-value", step["run"])
+                      subprocess.run(["bash", "-n"], input=script, text=True, check=True)
+          build = yaml.safe_load(pathlib.Path(paths[0]).read_text())
+          steps = build["jobs"]["build"]["steps"]
+          gate = next(s for s in steps if s.get("id") == "release_signing")
+          assert "inputs.produce_release == true" in gate["if"]
+          assert "refs/heads/main" in gate["if"]
+          version = next(line.strip() for line in gate["run"].splitlines() if line.strip().startswith("grep -Eq"))
+          with tempfile.TemporaryDirectory() as d:
+              p = pathlib.Path(d) / "app"
+              p.mkdir()
+              for value, expected in [("2.0.0-alpha01", 1), ("1.7.6", 1), ("2.0.0", 0)]:
+                  (p / "build.gradle.kts").write_text('        versionName = "' + value + '"\n')
+                  code = subprocess.run(["bash", "-c", version], cwd=d).returncode
+                  assert code == expected, (value, code)
+          print("Shell syntax and final-release version gate passed")
+          PY
