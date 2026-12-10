@@ -242,5 +242,10 @@ jobs:
           for p in pathlib.Path("release-distribution").iterdir():
               assert a.get(p.name) == p.stat().st_size, p.name
           PY
+          # Verify the uploaded bytes, not just the filenames and lengths.
+          mkdir -p uploaded-verification
+          gh release download v2.0.0 --pattern 'moe-zdorovie-2.0.0.apk' --pattern 'SHA256SUMS.txt' --dir uploaded-verification
+          cmp release-distribution/SHA256SUMS.txt uploaded-verification/SHA256SUMS.txt
+          (cd uploaded-verification && sha256sum -c SHA256SUMS.txt)
           gh release edit v2.0.0 --draft=false --latest
           gh release view v2.0.0 --json url,isDraft,assets
