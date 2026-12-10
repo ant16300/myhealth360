@@ -2,8 +2,13 @@ name: Android APK
 run-name: Моё здоровье — сборка Android
 on:
   workflow_dispatch:
+    inputs:
+      legacy_upgrade:
+        description: 'Optional historical migration check (1.7.x)'
+        type: boolean
+        default: false
   push:
-    branches: [main, prep/health-native-project, prep/health-2.0, prep/health-2.0-verified-integration, prep/health-2.0-ai-integration, prep/health-2.0-archive-verified, prep/health-2.0-final-regressions]
+    branches: [main, prep/health-native-project, prep/health-2.0, prep/health-2.0-verified-integration, prep/health-2.0-ai-integration, prep/health-2.0-archive-verified, prep/health-2.0-final-regressions, prep/health-2.0-clean-release]
 permissions:
   contents: read
 concurrency:
@@ -133,7 +138,37 @@ jobs:
           name: moe-zdorovie-1.7.6-release-apk
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
+  clean-install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 ndk;28.1.13356709 cmake;3.22.1'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: true
+      - name: Compile instrumentation before starting emulator
+        run: ./gradlew --no-daemon --stacktrace :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          disable-animations: true
+          script: bash ci/check-clean-install.sh
   upgrade:
+    if: github.event_name == 'workflow_dispatch' && inputs.legacy_upgrade == true
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -177,7 +212,7 @@ jobs:
           path: diagnostics/
           if-no-files-found: ignore
   local-model:
-    if: github.ref == 'refs/heads/prep/health-2.0-ai-integration' || github.ref == 'refs/heads/prep/health-2.0' || github.ref == 'refs/heads/prep/health-2.0-archive-verified' || github.ref == 'refs/heads/prep/health-2.0-final-regressions'
+    if: github.ref == 'refs/heads/prep/health-2.0-ai-integration' || github.ref == 'refs/heads/prep/health-2.0' || github.ref == 'refs/heads/prep/health-2.0-archive-verified' || github.ref == 'refs/heads/prep/health-2.0-final-regressions' || github.ref == 'refs/heads/prep/health-2.0-clean-release'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
