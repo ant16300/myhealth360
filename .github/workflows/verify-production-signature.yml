@@ -2,7 +2,7 @@ name: Private release signing verification
 run-name: Проверка совместимости подписи 2.0
 on:
   push:
-    branches: [prep/health-2.0-encrypted-signed, prep/health-2.0-signed-inventory, prep/health-2.0-verified-integration, prep/health-2.0-ai-integration]
+    branches: [prep/health-2.0-encrypted-signed, prep/health-2.0-signed-inventory, prep/health-2.0-verified-integration, prep/health-2.0-ai-integration, prep/health-2.0-package-model-audit]
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,6 +20,8 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-36 ndk;28.1.13356709 cmake;3.22.1'
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: true
       - name: Fetch and authenticate existing APKs
         env:
           GH_TOKEN: ${{ github.token }}
@@ -94,6 +96,21 @@ jobs:
           with zipfile.ZipFile("app/build/outputs/apk/release/app-release.apk") as z:
               entries = z.namelist()
               assert len(entries) == len(set(entries)), "Duplicate ZIP entries"
+              # The optional GGUF weights must never be shipped in the APK.
+              # Both offline OCR language files and the native runtime must remain.
+              for info in z.infolist():
+                  if info.is_dir():
+                      continue
+                  assert not info.filename.lower().endswith(".gguf"), "Bundled model: " + info.filename
+                  with z.open(info) as entry:
+                      assert entry.read(4) != b"GGUF", "Bundled model payload: " + info.filename
+              for language in ("rus", "eng"):
+                  key = f"assets/tessdata/{language}.traineddata"
+                  assert key in entries and z.getinfo(key).file_size > 0, "Missing offline OCR: " + key
+              for abi in ("arm64-v8a", "x86_64"):
+                  key = f"lib/{abi}/libmz_local_model.so"
+                  assert key in entries and z.getinfo(key).file_size > 0, "Missing native model runtime: " + key
+              Path("signed-evidence/apk-size-bytes.txt").write_text(str(Path("app/build/outputs/apk/release/app-release.apk").stat().st_size) + "\n")
               expected = {p.name for p in root.glob("*.txt")}
               assert "Components.txt" in expected
               for name in sorted(expected):
