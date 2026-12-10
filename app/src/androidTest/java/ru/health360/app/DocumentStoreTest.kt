@@ -42,6 +42,19 @@ class DocumentStoreTest {
             assertEquals("Synthetic note", row.note)
             assertTrue(original.delete())
             assertArrayEquals(expected, ctx.contentResolver.openInputStream(Uri.parse(row.uri))!!.use { it.readBytes() })
+            // A sparse file exercises the metadata guard without writing 100 MiB of data.
+            val oversized = File(dir, UUID.randomUUID().toString() + ".png")
+            try {
+                java.io.RandomAccessFile(oversized, "rw").use { it.setLength(100L * 1024 * 1024 + 1) }
+                val rowsBefore = dao.exportDocuments().map { it.id }.toSet()
+                val filesBefore = dir.list()?.toSet().orEmpty()
+                val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".archive", oversized)
+                val result = runCatching { DocumentStore.add(ctx, dao, uri, "Oversized synthetic document") }
+                assertTrue("Oversized document must be rejected", result.isFailure)
+                assertTrue(result.exceptionOrNull()?.message?.contains("100 МиБ") == true)
+                assertEquals(rowsBefore, dao.exportDocuments().map { it.id }.toSet())
+                assertEquals(filesBefore, dir.list()?.toSet().orEmpty())
+            } finally { oversized.delete() }
             // A rejected import must neither create a database row nor leave a private copy.
             val empty = File(dir, UUID.randomUUID().toString() + ".png").apply { writeBytes(byteArrayOf()) }
             try {
