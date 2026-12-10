@@ -61,8 +61,32 @@ class StreamArchiveTest {
             }
             assertArrayEquals(expected, actual)
             val before = dao.exportDocuments()
+            fun stagingDirectories() = ctx.cacheDir.listFiles().orEmpty()
+                .filter { it.isDirectory && it.name.startsWith("restore-") }.map { it.name }.toSet()
+            val stagingBefore = stagingDirectories()
+            assertTrue(runCatching { StreamArchive.prepare(ctx, uri(backup), "incorrect-password") }.isFailure)
+            assertEquals("Wrong password must not leave decrypted temporary files", stagingBefore, stagingDirectories())
+            assertEquals(before, dao.exportDocuments())
+
+            val discarded = StreamArchive.prepare(ctx, uri(backup), "emulator-test-only")
+            assertTrue(discarded.directory.isDirectory)
+            discarded.discard()
+            assertFalse("Cancel before confirmation must remove staging", discarded.directory.exists())
+            assertEquals(before, dao.exportDocuments())
+
+            // Simulate an interrupted copy (staged file disappears) before the database transaction.
+            val interrupted = StreamArchive.prepare(ctx, uri(backup), "emulator-test-only")
+            val ownedBefore = directory.listFiles().orEmpty().map { it.name }.toSet()
+            assertTrue(interrupted.documents!!.last().file.delete())
+            assertTrue(runCatching { StreamArchive.restore(ctx, dao, interrupted) }.isFailure)
+            assertEquals("Failed restore must not leave copied attachments", ownedBefore, directory.listFiles().orEmpty().map { it.name }.toSet())
+            assertEquals("Failed restore must remove staging", stagingBefore, stagingDirectories())
+            assertEquals(before, dao.exportDocuments())
+            assertEquals(payload.measurements, dao.exportMeasurements())
+
             java.io.RandomAccessFile(backup, "rw").use { it.setLength(it.length() - 1) }
             assertTrue(runCatching { StreamArchive.prepare(ctx, uri(backup), "emulator-test-only") }.isFailure)
+            assertEquals("Truncated copy must not leave decrypted temporary files", stagingBefore, stagingDirectories())
             assertEquals(before, dao.exportDocuments())
             assertEquals(payload.measurements, dao.exportMeasurements())
             assertArrayEquals("Archive restore must leave optional model untouched", sentinel, model.readBytes())
