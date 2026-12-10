@@ -3,7 +3,7 @@ run-name: Моё здоровье — сборка Android
 on:
   workflow_dispatch:
   push:
-    branches: [main, prep/health-native-project, prep/health-2.0, prep/health-2.0-verified-integration, prep/health-2.0-ai-integration]
+    branches: [main, prep/health-native-project, prep/health-2.0, prep/health-2.0-verified-integration, prep/health-2.0-ai-integration, prep/health-2.0-local-privacy-ui]
 permissions:
   contents: read
 concurrency:
@@ -150,6 +150,8 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-36 ndk;28.1.13356709 cmake;3.22.1'
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: true
       - name: Compile instrumentation before starting emulator
         run: ./gradlew --no-daemon --stacktrace :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Download exact previous release
@@ -188,6 +190,8 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-36 ndk;28.1.13356709 cmake;3.22.1'
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: true
       - name: Fetch and verify exact official model weights
         run: |
           curl -fL --retry 3 --max-time 900 'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf' -o model.gguf
