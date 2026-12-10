@@ -16,6 +16,19 @@ class DocumentStoreTest {
     @Test fun independentCopySurvivesSourceDeletion() = runBlocking {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val dao = HealthDatabase.get(ctx).dao()
+        // The archive provider must expose only explicitly granted attachment URIs.
+        val authority = ctx.packageName + ".archive"
+        val provider = requireNotNull(ctx.packageManager.resolveContentProvider(authority, 0))
+        assertFalse("Archive provider must not be exported", provider.exported)
+        assertTrue("Explicit URI grants must be supported", provider.grantUriPermissions)
+        val outside = File(ctx.filesDir, "outside-archive-" + UUID.randomUUID())
+        try {
+            outside.writeText("Synthetic private file")
+            assertTrue("Files outside the archive must not receive shareable URIs",
+                runCatching { FileProvider.getUriForFile(ctx, authority, outside) }.isFailure)
+            assertTrue("Database must not receive a shareable URI",
+                runCatching { FileProvider.getUriForFile(ctx, authority, ctx.getDatabasePath("health360-encrypted.db")) }.isFailure)
+        } finally { outside.delete() }
         val dir = File(ctx.filesDir, "restored_archive").apply { mkdirs() }
         val original = File(dir, UUID.randomUUID().toString() + ".png")
         val expected = byteArrayOf(1,2,3,4,5)
