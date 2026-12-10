@@ -18,11 +18,17 @@ internal object NativeModel {
     val available: Boolean by lazy { runCatching { System.loadLibrary("mz_local_model") }.isSuccess }
     private fun file(context: Context) = File(context.filesDir, "local-qwen-15b-q4.gguf")
     fun installed(context: Context) = file(context).isFile
-    fun supported(context: Context): Boolean {
-        val info = ActivityManager.MemoryInfo()
-        (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
-        return available && info.totalMem  >= 5L * 1024 * 1024 * 1024
+    private fun memoryInfo(context: Context) = ActivityManager.MemoryInfo().also {
+        (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(it)
     }
+    fun supported(context: Context): Boolean =
+        android.os.Process.is64Bit() && available && memoryInfo(context).totalMem >= 5L * 1024 * 1024 * 1024
+
+    // Respect Android's current memory pressure in addition to the hardware gate.
+    // This is a conservative preflight, not a guarantee against native allocation failure.
+    internal fun canStartInference(lowMemory: Boolean, availableBytes: Long, thresholdBytes: Long): Boolean =
+        !lowMemory && availableBytes > thresholdBytes && availableBytes > 0L && thresholdBytes >= 0L
+
     suspend fun install(context: Context, uri: Uri) = withContext(Dispatchers.IO) {
         require(supported(context)) { "Нейросеть не поддерживается на этом устройстве" }
         require(enoughStorage(context.filesDir.usableSpace)) { "Для установки модели нужно не менее 1,35 ГБ свободного места" }
@@ -60,6 +66,8 @@ internal object NativeModel {
     internal suspend fun diagnoseSyntheticQuestion(context: Context, question: String): String? = infer(context, question, true)
     private suspend fun infer(context: Context, question: String, diagnostic: Boolean): String? = withContext(Dispatchers.IO) {
         if (!supported(context) || !installed(context)) return@withContext null
+        val memory = memoryInfo(context)
+        if (!canStartInference(memory.lowMemory, memory.availMem, memory.threshold)) return@withContext null
         val safe = question.take(400).replace("<", " ").replace(">", " ").replace("\n", " ")
         // Balanced examples use an identical answer prefix for every category.
         // Never feed diary measurements or medication records to the model.
