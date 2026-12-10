@@ -7,6 +7,8 @@ adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb install --no-incremental app/build/outputs/apk/debug/app-debug.apk
 adb install -t --no-incremental app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+source ci/offline-test-network.sh
+disable_test_network
 adb shell am instrument -w -e class ru.health360.app.CleanInstallFixtureTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/seed.log"
 grep -F 'OK (1 test)' "$root/seed.log"
 
@@ -37,3 +39,5 @@ grep -F 'OK (1 test)' "$root/ocr-orientation.log"
 # Verify non-destructive Room adapter and actual crypto provider on the candidate.
 adb shell am instrument -w -e class ru.health360.app.PreservingCipherFactoryTest ru.health360.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$root/cipher-safe-open.log"
 grep -F 'OK (1 test)' "$root/cipher-safe-open.log"
+
+assert_test_offline
