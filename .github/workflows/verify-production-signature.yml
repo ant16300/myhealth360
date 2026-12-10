@@ -2,7 +2,7 @@ name: Private release signing verification
 run-name: Проверка совместимости подписи 2.0
 on:
   push:
-    branches: [prep/health-2.0-encrypted-signed, prep/health-2.0-signed-inventory, prep/health-2.0-verified-integration, prep/health-2.0-ai-integration, prep/health-2.0-package-model-audit, prep/health-2.0-final-regressions]
+    branches: [prep/health-2.0-encrypted-signed, prep/health-2.0-signed-inventory, prep/health-2.0-verified-integration, prep/health-2.0-ai-integration, prep/health-2.0-package-model-audit, prep/health-2.0-final-regressions, prep/health-2.0-release-clean-signing]
   workflow_dispatch:
 permissions:
   contents: read
@@ -166,7 +166,7 @@ jobs:
           target: default
           arch: x86_64
           disable-animations: true
-          script: bash ci/check-signed-install.sh
+          script: bash ci/check-signed-clean-install.sh
       - name: Remove unpublished candidate
         if: always()
         run: rm -f app/build/outputs/apk/release/app-release.apk
