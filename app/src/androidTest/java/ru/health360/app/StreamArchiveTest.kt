@@ -30,7 +30,14 @@ class StreamArchiveTest {
             while (true) { val n = input.read(b); if (n < 0) break; md.update(b, 0, n) }
             md.digest()
         }
+        // Use a small synthetic fixture at the exact model path, never real weights.
+        val model = File(ctx.filesDir, "local-qwen-15b-q4.gguf")
+        assertFalse("Expected a clean upgrade-test fixture without installed model", model.exists())
+        val sentinel = "synthetic-optional-model-not-diary-data".toByteArray(Charsets.UTF_8)
         try {
+            model.writeBytes(sentinel)
+            assertTrue("Model must not be exposed by archive FileProvider",
+                runCatching { uri(model) }.isFailure)
             source.outputStream().use { out ->
                 val block = ByteArray(65536) { (it % 239).toByte() }
                 repeat(160) { out.write(block) } // 10 MiB exceeds the old 8 MiB limit
@@ -58,6 +65,7 @@ class StreamArchiveTest {
             assertTrue(runCatching { StreamArchive.prepare(ctx, uri(backup), "emulator-test-only") }.isFailure)
             assertEquals(before, dao.exportDocuments())
             assertEquals(payload.measurements, dao.exportMeasurements())
-        } finally { source.delete(); backup.delete() }
+            assertArrayEquals("Archive restore must leave optional model untouched", sentinel, model.readBytes())
+        } finally { source.delete(); backup.delete(); model.delete() }
     }
 }
