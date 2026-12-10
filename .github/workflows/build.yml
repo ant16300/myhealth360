@@ -3,7 +3,7 @@ run-name: Моё здоровье — сборка Android
 on:
   workflow_dispatch:
   push:
-    branches: [prep/health-2.0-diary-periods]
+    branches: [main, prep/health-native-project, prep/health-2.0, prep/health-2.0-verified-integration]
 permissions:
   contents: read
 concurrency:
@@ -23,6 +23,8 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-36'
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: true
       - name: Audit resolved runtime dependencies
         run: |
           ./gradlew --no-daemon :app:dependencies --configuration debugRuntimeClasspath > /tmp/runtime-dependencies.txt
@@ -40,7 +42,7 @@ jobs:
             exit 1
           fi
       - name: Unit tests
-        run: ./gradlew --no-daemon :app:testDebugUnitTest
+        run: ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest
       - name: Build debug APK for device testing only
         run: ./gradlew --no-daemon assembleDebug
       - name: Check APK size and separate model distribution
@@ -70,6 +72,7 @@ jobs:
           "$APKSIGNER" verify --verbose app/build/outputs/apk/debug/app-debug.apk
       - name: Collect packaged license and native library inventory
         run: |
+          unzip -p app/build/outputs/apk/debug/app-debug.apk assets/licenses/Components.txt | grep -F "Copyright (c) 2005 Brian Goetz"
           unzip -Z1 app/build/outputs/apk/debug/app-debug.apk > license-audit/apk-entries.txt
           grep -E '^lib/|^assets/licenses/|^META-INF/.*(LICENSE|NOTICE)' license-audit/apk-entries.txt > license-audit/packaged-notices-and-native-libraries.txt
           for name in Components Apache-2.0 Tesseract Leptonica libpng IJG-libjpeg SQLCipher-Android SQLCipher-Core LibTomCrypt Checker-Qual Health-Connect-Protobuf DataStore-Protobuf; do
