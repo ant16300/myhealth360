@@ -80,3 +80,8 @@ Actions 48429029376, artifact 16347580495; SHA-256 ZIP b0d020ec189da35129ed9db65
 Источники: https://repo.maven.apache.org/maven2/com/google/code/findbugs/jsr305/3.0.2/ ; https://github.com/findbugsproject/findbugs/blob/master/findbugs/licenses/LICENSE-jsr305.txt ; https://creativecommons.org/licenses/by/2.5/ .
 
 Уведомление JCIP внесено в офлайн-перечень компонентов в отдельной ветке. Проверены SHA-256 исходных архивов; это не закрывает вопрос BSD и состава финального APK.
+
+## Дополнительное подтверждение лицензии нативной модели и Health Connect
+
+- llama.cpp: исходный LICENSE на закреплённой ревизии ec428b02c347767f24c78111309e3f30d2ada289 (Git blob acb96ce78e0486e9dc7602cdcdd2f491c34f335a) совпадает с содержимым app/src/main/assets/licenses/llama.cpp.txt (Git blob acb96ce78e0486e9dc7602cdcdd2f491c34f335a). Источник: https://github.com/ggml-org/llama.cpp/blob/ec428b02c347767f24c78111309e3f30d2ada289/LICENSE . Private signing #11 проверил наличие текста в APK; полный аудит встроенных нативных компонентов ещё требуется.
+- Официальные AndroidX release notes подтверждают использование protobuf 4.28.2 начиная с Health Connect 1.1.0-alpha10; stable 1.1.0 выпущен 08.10.2025 без изменений относительно предыдущего RC. Диапазон rc03 заканчивается на 498142189ccc4299e3f4ad2b998a27686431272d. Источник: https://developer.android.com/jetpack/androidx/releases/health-connect . Доступ к точному build-файлу этой ревизии не получен; не утверждать окончательную версию переупакованного protobuf только по более раннему changelog. Требуется подтвердить точную исходную версию и copyright перед закрытием аудита.
