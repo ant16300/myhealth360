@@ -1,0 +1,25 @@
+name: JSR305 original license verification
+on:
+  push:
+    branches: [prep/health-2.0-jsr305-notice]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Retrieve pinned upstream mirror license
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          curl -fsSL --retry 2 --max-time 60 'https://chromium.googlesource.com/external/jsr-305/+/fdfdc61084f5084c0ea2fd344c3840c4bda3e893/ri/LICENSE?format=TEXT' | base64 --decode > evidence/JSR305-BSD.txt
+          grep -F 'Copyright (c) 2007-2009, JSR305 expert group' evidence/JSR305-BSD.txt
+          sha256sum evidence/JSR305-BSD.txt
+          cat evidence/JSR305-BSD.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jsr305-original-license
+          path: evidence/
+          if-no-files-found: error
