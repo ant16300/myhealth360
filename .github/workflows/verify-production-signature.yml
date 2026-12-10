@@ -2,7 +2,7 @@ name: Private release signing verification
 run-name: Проверка совместимости подписи 2.0
 on:
   push:
-    branches: [prep/health-2.0-encrypted-signed, prep/health-2.0-signed-inventory, prep/health-2.0-verified-integration]
+    branches: [prep/health-2.0-encrypted-signed, prep/health-2.0-signed-inventory, prep/health-2.0-verified-integration, prep/health-2.0-ai-integration]
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,7 +18,7 @@ jobs:
           java-version: '17'
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-36'
+          packages: 'platform-tools platforms;android-36 ndk;28.1.13356709 cmake;3.22.1'
       - uses: gradle/actions/setup-gradle@v4
       - name: Fetch and authenticate existing APKs
         env:
