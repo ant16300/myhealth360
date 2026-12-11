@@ -2,6 +2,10 @@
 
 Личный дневник здоровья для Android без регистрации, рекламы и подписок. Основные функции работают без интернета и Google Play Services.
 
+[![Android APK](https://github.com/ant16300/myhealth360/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/ant16300/myhealth360/actions/workflows/build.yml)
+
+**[Скачать подписанный APK 2.0.0](https://github.com/ant16300/myhealth360/releases/download/v2.0.0/moe-zdorovie-2.0.0.apk)** · [Все релизы](https://github.com/ant16300/myhealth360/releases) · [История изменений](CHANGELOG.md)
+
 ## Возможности
 
 - Дневник измерений, графики и история записей.
@@ -20,6 +24,12 @@ Android 8.0 и новее, 64-разрядные архитектуры ARM64 и
 ## Конфиденциальность
 
 См. [политику конфиденциальности](PRIVACY.md) и [порядок сообщения об уязвимостях](SECURITY.md). Приложение не заменяет врача. Проверяйте распознанные результаты перед сохранением. Экспортированные отчёты и отдельно сохранённые фотографии требуют осторожного обращения.
+
+## План обновлений
+
+Следующая версия 2.0.1 пока запланирована. [Согласованные задачи](https://github.com/ant16300/myhealth360/issues?q=is%3Aissue+is%3Aopen+2.0.1) · [Общий контроль выпуска](https://github.com/ant16300/myhealth360/issues/7).
+
+[Правила разработки и выпуска](CONTRIBUTING.md) · [Сообщить об ошибке или предложить улучшение](https://github.com/ant16300/myhealth360/issues/new/choose).
 
 ## Разработка
 
