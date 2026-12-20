@@ -97,7 +97,7 @@ private fun PdfPreviewPage(report:PreparedReport,index:Int) {
         Text("Страница ${index+1}",style=MaterialTheme.typography.labelSmall)
         val current=bitmap
         if(current!=null) {
-            BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(current.width.toFloat()/current.height)
+            Box(Modifier.fillMaxWidth().aspectRatio(current.width.toFloat()/current.height)
                 .graphicsLayer { clip=true }
                 .pointerInput(current) {
                     detectTransformGestures { _,pan,zoom,_ ->
