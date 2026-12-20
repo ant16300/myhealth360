@@ -82,7 +82,7 @@ internal object CompactDoctorPdf {
         }
     }
 
-    /** Do not infer a schedule from legacy free text. Keep it intact until structured schedules are available. */
+    /** Shared schedule rows preserve legacy text and explicitly entered per-time doses. */
     private fun medicationBands(meds: List<Medicine>, width: Float): List<Band> {
         val widths = listOf(width*.32f,width*.19f,width*.14f,width*.35f)
         fun table(values: List<String>, bold: Boolean = false): Band {
@@ -95,9 +95,9 @@ internal object CompactDoctorPdf {
             add(line("Принимаемые препараты",width,11f,true,4f))
             add(table(listOf("Препарат","Доза","Время","Кратность / схема"),true))
             if (meds.isEmpty()) add(line("Нет активных препаратов.",width,10f))
-            meds.forEach { med ->
-                add(table(listOf(med.name,med.dose.ifBlank { "—" },"—",med.schedule.ifBlank { "—" })))
-                if (med.instructions.isNotBlank()) add(line(med.instructions,width,10f))
+            meds.flatMap(MedicationSchedules::reportRows).forEach { med ->
+                add(table(listOf(med.name,med.dose,med.time,med.frequency)))
+                if (med.comment.isNotBlank()) add(line(med.comment,width,10f))
             }
         }
     }
