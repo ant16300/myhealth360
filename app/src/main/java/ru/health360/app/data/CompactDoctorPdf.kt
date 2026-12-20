@@ -220,9 +220,11 @@ internal object CompactDoctorPdf {
             val bands=dayEvents.flatMap { measurementBands(it,zone) }
             val groupHeight=dateBand.height+height(bands)
             val possible=bottom-top-(if(repeatMeds)height(medBlock)+10f else 0f)-headerHeight
-            val requiredHeader=if(rangeIndex==null)headerHeight else 0f
-            if ((groupHeight<=possible && at+requiredHeader+groupHeight>bottom) || at+requiredHeader+dateBand.height+20f>bottom) advance()
-            if(at+headerHeight+dateBand.height+20f>bottom) advance()
+            while (true) {
+                val requiredHeader=if(rangeIndex==null)headerHeight else 0f
+                if ((groupHeight<=possible && at+requiredHeader+groupHeight>bottom) ||
+                    at+requiredHeader+dateBand.height+20f>bottom) advance() else break
+            }
             header(day); lastDate=day
             at=place(page,listOf(dateBand),x(),at,col)
             for(band in bands) {
