@@ -1,0 +1,117 @@
+package ru.health360.app
+
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Print
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import ru.health360.app.data.PreparedReport
+import ru.health360.app.data.ReportFormat
+
+@Composable
+internal fun ReportReadyDialog(report: PreparedReport, busy:Boolean, onView:()->Unit,
+    onShare:()->Unit,onPrint:()->Unit,onSave:()->Unit,onClose:()->Unit) {
+    AlertDialog(onDismissRequest=onClose,title={ Text("Отчёт готов") },text={
+        Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            Text("Отчёт для врача",style=MaterialTheme.typography.titleMedium)
+            Text(report.period)
+            Text("Формат: ${report.format.label}")
+            Text("Событий измерения: ${report.events}")
+            report.pages?.let { Text("Страниц: $it") }
+            Button(onClick=onView,enabled=!busy,modifier=Modifier.fillMaxWidth()) {
+                Icon(Icons.Outlined.Visibility,null); Spacer(Modifier.width(8.dp)); Text("Посмотреть отчёт")
+            }
+            OutlinedButton(onClick=onShare,enabled=!busy,modifier=Modifier.fillMaxWidth()) {
+                Icon(Icons.Outlined.Share,null); Spacer(Modifier.width(8.dp)); Text("Отправить")
+            }
+            OutlinedButton(onClick=onPrint,enabled=!busy,modifier=Modifier.fillMaxWidth()) {
+                Icon(Icons.Outlined.Print,null); Spacer(Modifier.width(8.dp)); Text(if(report.format==ReportFormat.PDF)"Распечатать" else "Подготовить PDF для печати")
+            }
+            OutlinedButton(onClick=onSave,enabled=!busy,modifier=Modifier.fillMaxWidth()) {
+                Icon(Icons.Outlined.FileDownload,null); Spacer(Modifier.width(8.dp)); Text("Сохранить")
+            }
+            Text("Файл содержит медицинские данные. Передавайте его только доверенному получателю.",style=MaterialTheme.typography.bodySmall)
+            if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+    },confirmButton={TextButton(onClick=onClose,enabled=!busy){Text("Готово")}})
+}
+
+@Composable
+internal fun PdfPreview(report:PreparedReport,onClose:()->Unit) {
+    AlertDialog(onDismissRequest=onClose,title={ Text("Отчёт для врача") },
+        text={
+            Column(Modifier.fillMaxWidth().heightIn(max=600.dp)) {
+                Text("Для увеличения страницы разведите два пальца.",style=MaterialTheme.typography.bodySmall)
+                LazyColumn(Modifier.weight(1f,fill=false),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    items((0 until (report.pages ?: 0)).toList(),key={it}) { index ->
+                        PdfPreviewPage(report,index)
+                    }
+                }
+            }
+        },confirmButton={TextButton(onClick=onClose){Text("Закрыть")}})
+}
+
+@Composable
+private fun PdfPreviewPage(report:PreparedReport,index:Int) {
+    var bitmap by remember(report.file,index){mutableStateOf<Bitmap?>(null)}
+    var failed by remember(report.file,index){mutableStateOf(false)}
+    var scale by remember(report.file,index){mutableFloatStateOf(1f)}
+    var offsetX by remember(report.file,index){mutableFloatStateOf(0f)}
+    var offsetY by remember(report.file,index){mutableFloatStateOf(0f)}
+    LaunchedEffect(report.file,index) {
+        try {
+            bitmap=withContext(Dispatchers.IO) {
+                PdfRenderer(ParcelFileDescriptor.open(report.file,ParcelFileDescriptor.MODE_READ_ONLY)).use { renderer ->
+                    renderer.openPage(index).use { page ->
+                        val width=1190
+                        Bitmap.createBitmap(width,(width.toLong()*page.height/page.width).toInt().coerceAtLeast(1),Bitmap.Config.ARGB_8888).also {
+                            it.eraseColor(android.graphics.Color.WHITE)
+                            page.render(it,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        }
+                    }
+                }
+            }
+        } catch(e:kotlinx.coroutines.CancellationException){throw e}
+        catch(_:Exception){failed=true}
+    }
+    Column {
+        Text("Страница ${index+1}",style=MaterialTheme.typography.labelSmall)
+        val current=bitmap
+        if(current!=null) {
+            BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(current.width.toFloat()/current.height)
+                .graphicsLayer { clip=true }
+                .pointerInput(current) {
+                    detectTransformGestures { _,pan,zoom,_ ->
+                        scale=(scale*zoom).coerceIn(1f,4f)
+                        val maxX=size.width*(scale-1f)/2f
+                        val maxY=size.height*(scale-1f)/2f
+                        offsetX=(offsetX+pan.x).coerceIn(-maxX,maxX)
+                        offsetY=(offsetY+pan.y).coerceIn(-maxY,maxY)
+                    }
+                }) {
+                Image(current.asImageBitmap(),"Страница ${index+1}",modifier=Modifier.fillMaxSize()
+                    .graphicsLayer { scaleX=scale;scaleY=scale;translationX=offsetX;translationY=offsetY })
+            }
+        } else if(failed) Text("Не удалось открыть страницу. Сохраните или отправьте PDF.")
+        else LinearProgressIndicator(Modifier.fillMaxWidth())
+    }
+}
