@@ -36,6 +36,20 @@ object ReminderDates {
         }
         return null
     }
+    /** Reject obsolete alarm actions without discarding a delayed alarm merely because midnight passed. */
+    internal fun isCurrentOccurrence(now: ZonedDateTime, reminder: ru.health360.app.data.Reminder, occurrence: Long): Boolean {
+        if (!reminder.enabled || occurrence <= 0L || occurrence > now.toInstant().toEpochMilli()) return false
+        if (MedicalEvents.isMedical(reminder.actionType)) {
+            val event = reminder.medicalAt ?: return false
+            return reminder.medicalNotifyAt == occurrence && now.toInstant().toEpochMilli() <= event + 60 * 60_000L
+        }
+        val scheduled = java.time.Instant.ofEpochMilli(occurrence).atZone(now.zone)
+        val actual = nextForReminder(scheduled.minusNanos(1), reminder) ?: return false
+        if (actual.toInstant().toEpochMilli() != occurrence) return false
+        val following = nextForReminder(scheduled, reminder)
+        return following == null || following.isAfter(now)
+    }
+
     fun matchesDay(now: ZonedDateTime, weekdays: Int, monthDay: Int): Boolean =
         if (monthDay in 1..31) now.dayOfMonth == minOf(monthDay, now.toLocalDate().lengthOfMonth())
         else monthDay == 0 && weekdays and (1 shl (now.dayOfWeek.value - 1)) != 0
