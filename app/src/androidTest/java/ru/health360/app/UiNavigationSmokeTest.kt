@@ -42,14 +42,24 @@ class UiNavigationSmokeTest {
         tap("Дневник")
         tap("Добавить измерение")
         visible("Новое измерение")
-        val field=requireNotNull(device.wait(Until.findObject(By.clazz("android.widget.EditText")),10_000))
+        // The first EditText is the read-only measurement-type selector.
+        // Target the actual numeric field, not the dropdown's accessibility node.
+        val upper=By.clazz("android.widget.EditText").textContains("Верхнее давление")
+        val field=device.wait(Until.findObject(upper),3_000)
+            ?: device.findObjects(By.clazz("android.widget.EditText")).firstOrNull {
+                it.text?.contains("Давление",ignoreCase=true)!=true && it.isEnabled
+            }
+            ?: error("Upper pressure input not accessible")
+        field.click()
         field.text="123"
-        assertNotNull(device.wait(Until.findObject(By.text("123")),5_000))
+        assertNotNull("Numeric entry did not reach the editable pressure field",
+            device.wait(Until.findObject(By.clazz("android.widget.EditText").textContains("123")),5_000))
         device.pressBack() // dismiss keyboard if visible
+        device.waitForIdle(2_000)
         if(device.findObject(By.text("Отменить ввод?"))==null)tap("Отмена")
         visible("Отменить ввод?")
         tap("Продолжить ввод")
-        visible("123")
+        assertNotNull("Draft value was lost",device.wait(Until.findObject(By.clazz("android.widget.EditText").textContains("123")),5_000))
         tap("Отмена")
         tap("Не сохранять")
         visible("Добавить измерение")
