@@ -5,6 +5,8 @@ on:
     branches: [prep/health-2.1.0]
     paths:
       - '.github/workflows/ui-smoke-21.yml'
+      - '.github/workflows/build.yml'
+      - 'app/build.gradle.kts'
       - 'app/src/androidTest/java/ru/health360/app/UiNavigationSmokeTest.kt'
 permissions:
   contents: read

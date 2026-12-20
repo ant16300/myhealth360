@@ -5,6 +5,8 @@ on:
     branches: [prep/health-2.1.0]
     paths:
       - '.github/workflows/upgrade-20.yml'
+      - '.github/workflows/build.yml'
+      - 'app/build.gradle.kts'
       - 'ci/check-upgrade-20.sh'
       - 'app/src/androidTest/java/ru/health360/app/UpgradeFrom20Test.kt'
 permissions:
