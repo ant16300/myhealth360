@@ -28,15 +28,33 @@ class UiNavigationSmokeTest {
     private val instrumentation=InstrumentationRegistry.getInstrumentation()
     private val context=instrumentation.targetContext
     private val device=UiDevice.getInstance(instrumentation)
-    private fun visible(label:String) = requireNotNull(device.wait(Until.findObject(By.text(label)),15_000)) {
-        "Missing accessible label: $label"
-    }.also {
-        assertTrue("Empty accessible bounds for $label", !it.visibleBounds.isEmpty)
-        assertTrue("Label outside display: $label", Rect(0,0,device.displayWidth,device.displayHeight).contains(it.visibleBounds))
+    // Compose can replace an accessibility node during recomposition, particularly on API 26.
+    // Reacquire the node within a fixed deadline; keep the label and bounds assertions intact.
+    private fun visible(label: String): Rect {
+        val deadline = android.os.SystemClock.elapsedRealtime() + 15_000L
+        var reason = "Missing accessible label"
+        do {
+            try {
+                val node = device.findObject(By.text(label))
+                if (node != null) {
+                    val bounds = node.visibleBounds
+                    when {
+                        bounds.isEmpty -> reason = "Empty accessible bounds"
+                        !Rect(0, 0, device.displayWidth, device.displayHeight).contains(bounds) ->
+                            reason = "Label outside display"
+                        else -> return bounds
+                    }
+                }
+            } catch (_: androidx.test.uiautomator.StaleObjectException) {
+                reason = "Accessibility node replaced during recomposition"
+            }
+            android.os.SystemClock.sleep(150L)
+        } while (android.os.SystemClock.elapsedRealtime() < deadline)
+        throw AssertionError("$reason: $label")
     }
-    private fun tap(label:String) {
-        val point=visible(label).visibleCenter
-        assertTrue(device.click(point.x,point.y))
+    private fun tap(label: String) {
+        val bounds = visible(label)
+        assertTrue(device.click(bounds.centerX(), bounds.centerY()))
         device.waitForIdle(2_000)
     }
     private fun openMore(label:String,expected:String) {
