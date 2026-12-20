@@ -75,9 +75,11 @@ jobs:
           fi
           BADGING=$("$AAPT" dump badging app/build/outputs/apk/debug/app-debug.apk)
           echo "$BADGING" | grep "sdkVersion:'26'"
-          EXPECTED_VERSION=$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"(2\.0\.0(-alpha01)?)"[[:space:]]*$/\1/p' app/build.gradle.kts)
+          EXPECTED_VERSION=$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([0-9]+\.[0-9]+\.[0-9]+(-alpha[0-9]+)?)"[[:space:]]*$/\1/p' app/build.gradle.kts)
+          EXPECTED_CODE=$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*([0-9]+)[[:space:]]*$/\1/p' app/build.gradle.kts)
+          test -n "$EXPECTED_CODE"
           test -n "$EXPECTED_VERSION"
-          echo "$BADGING" | grep -F "package: name='ru.health360.app' versionCode='18' versionName='$EXPECTED_VERSION'"
+          echo "$BADGING" | grep -F "package: name='ru.health360.app' versionCode='$EXPECTED_CODE' versionName='$EXPECTED_VERSION'"
           echo "$BADGING" | grep -F "application-label:'Моё здоровье'"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
           "$APKSIGNER" verify --verbose app/build/outputs/apk/debug/app-debug.apk
@@ -100,6 +102,15 @@ jobs:
           name: moe-zdorovie-2.0-internal-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/prep/health-2.1.0'
+        with:
+          name: moe-zdorovie-2.1.0-alpha01-internal-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - name: Android lint for development candidate
+        if: github.ref == 'refs/heads/prep/health-2.1.0'
+        run: ./gradlew --no-daemon :app:lintDebug
       - name: Check whether production signing secrets are configured
         id: release_signing
         if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.produce_release == true
