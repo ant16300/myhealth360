@@ -50,6 +50,8 @@ jobs:
             echo "Payment or donation link found in application sources"
             exit 1
           fi
+      - name: Check system backup exclusion rules
+        run: python3 ci/check-backup-rules.py
       - name: Unit tests
         run: ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest
       - name: Build debug APK for device testing only
