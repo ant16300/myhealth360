@@ -88,8 +88,8 @@ internal object DoctorReport {
                 add(Line("Препараты — текущий список", true))
                 val active = payload.medicines.filter { it.active }.sortedBy { it.name }
                 if (active.isEmpty()) add(Line("Нет активных препаратов."))
-                active.forEach { med ->
-                    add(Line(listOf(med.name, med.dose, med.schedule, med.instructions)
+                active.flatMap(MedicationSchedules::reportRows).forEach { med ->
+                    add(Line(listOf(med.name, med.dose, med.time, med.frequency, med.comment)
                         .filter { it.isNotBlank() }.joinToString(" | ")))
                 }
             }
