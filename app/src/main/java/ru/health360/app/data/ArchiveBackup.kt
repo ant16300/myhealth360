@@ -27,7 +27,7 @@ object ArchiveBackup {
         "application/pdf" to "pdf", "image/jpeg" to "jpg", "image/png" to "png",
         "image/webp" to "webp", "image/gif" to "gif", "image/bmp" to "bmp",
         "image/heic" to "heic", "image/heif" to "heif", "image/tiff" to "tif",
-        "image/avif" to "avif", "image/*" to "img", "application/octet-stream" to "bin"
+        "image/avif" to "avif", "image/*" to "img", "application/octet-stream" to "bin", "text/plain" to "txt"
     )
 
     fun validate(documents: List<BackupDocument>) {
