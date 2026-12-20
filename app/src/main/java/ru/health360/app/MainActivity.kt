@@ -326,6 +326,26 @@ class MainActivity : ComponentActivity() {
     var reportIncludeMeds by remember { mutableStateOf(true) }
     var reportOptions by remember { mutableStateOf(false) }
     var reportBusy by remember { mutableStateOf(false) }
+    var reportFormat by remember { mutableStateOf("PDF") }
+    val exportXlsx = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) { uri ->
+        if (uri != null && !reportBusy) scope.launch {
+            reportBusy = true
+            try {
+                val snapshot = dao.snapshotBackup()
+                val days = reportDays
+                val includeMeds = reportIncludeMeds
+                val now = System.currentTimeMillis()
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                        XlsxReport.write(snapshot, days, now, includeMeds, java.time.ZoneId.systemDefault(), out)
+                    } ?: error("Не удалось записать Excel")
+                }
+                Toast.makeText(context, "Файл Excel сохранён", Toast.LENGTH_SHORT).show()
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { Toast.makeText(context, "Не удалось создать файл Excel", Toast.LENGTH_LONG).show() }
+            finally { reportBusy = false }
+        }
+    }
     val exportPdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         if (uri != null && !reportBusy) scope.launch {
             reportBusy = true
@@ -472,7 +492,7 @@ class MainActivity : ComponentActivity() {
                 1 -> MeasurementsScreen(measurements, onAdd = { records -> dao.saveMeasurements(records) }, onDelete = { item -> scope.launch { dao.deleteMeasurement(item) } })
                 2 -> MedicinesScreen(medicines, intakes, onSave = { scope.launch { dao.saveMedicine(it) } }, onDelete = { scope.launch { dao.deleteMedicine(it) } }, onToggle = { scope.launch { dao.saveMedicine(it.copy(active = !it.active)) } }, onTake = { med -> scope.launch { dao.addIntake(MedicationIntake(medicineId = med.id, medicineName = med.name, dose = med.dose)) } })
                 3 -> RemindersScreen(reminders, notificationsEnabled = notificationsEnabled, onRequestNotifications = requestNotifications, onSave = { scope.launch { dao.saveReminder(it) } }, onDelete = { id -> scope.launch { dao.deleteReminder(id); ReminderScheduler.cancel(context, id) } }, onToggle = { scope.launch { dao.saveReminder(it.copy(enabled = !it.enabled)) } })
-                4 -> AnalyticsScreen(measurements, intakes, dao, onPdf = { days -> if (!reportBusy) { reportDays = days; reportOptions = true } }, onCsv = { exportCsv.launch("health360-measurements.csv") })
+                4 -> AnalyticsScreen(measurements, intakes, dao, onPdf = { days -> if (!reportBusy) { reportDays = days; reportFormat = "PDF"; reportOptions = true } }, onCsv = { exportCsv.launch("health360-measurements.csv") })
                 5 -> ArchiveScreen(documents, busy = documentBusy || backupBusy, onAdd = { addDocument.launch(arrayOf("application/pdf", "image/*")) }, onOpen = { doc -> runCatching {
                     val uri = Uri.parse(doc.uri)
                     require(uri.scheme == "content")
@@ -561,13 +581,23 @@ class MainActivity : ComponentActivity() {
                         FilterChip(selected = reportDays == days, onClick = { reportDays = days }, label = { Text(if (days == 0) "Всё" else "$days дн.") })
                     }
                 }
+                Text("Формат отчёта")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("PDF", "Excel").forEach { format ->
+                        FilterChip(selected = reportFormat == format, onClick = { reportFormat = format }, label = { Text(format) })
+                    }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(reportIncludeMeds, { reportIncludeMeds = it })
-                    Text("Включить список препаратов и журнал приёма")
+                    Text("Включить текущий список препаратов")
                 }
-                Text("В PDF будут измерения и заметки за выбранный период. Фото и документы архива не включаются. Файл не зашифрован — передавайте его только выбранному получателю.", style = MaterialTheme.typography.bodySmall, color = Muted)
+                Text("В отчёте будут измерения и заметки за выбранный период. Журнал приёма, фото и документы архива не включаются. Файл не зашифрован — передавайте его только выбранному получателю.", style = MaterialTheme.typography.bodySmall, color = Muted)
             } },
-            confirmButton = { TextButton(onClick = { reportOptions = false; exportPdf.launch("moe-zdorovie-report.pdf") }) { Text("Сохранить PDF") } },
+            confirmButton = { TextButton(onClick = {
+                reportOptions = false
+                if (reportFormat == "Excel") exportXlsx.launch("moe-zdorovie-report.xlsx")
+                else exportPdf.launch("moe-zdorovie-report.pdf")
+            }) { Text("Сохранить отчёт") } },
             dismissButton = { TextButton(onClick = { reportOptions = false }) { Text("Отмена") } })
     }
     passwordMode?.let { mode ->
@@ -1054,7 +1084,7 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onClick = { onPdf(period) }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.PictureAsPdf, null); Spacer(Modifier.width(3.dp)); Text("Отчёт врачу") }
     }
-    OutlinedButton(onClick = onCsv, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.TableChart, null); Spacer(Modifier.width(7.dp)); Text("Экспорт измерений в CSV (Excel)") }
+    OutlinedButton(onClick = onCsv, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.TableChart, null); Spacer(Modifier.width(7.dp)); Text("Экспорт измерений в CSV") }
     if (filtered.isEmpty()) Text("За выбранный период записей нет.", color = Muted, modifier = Modifier.padding(top = 18.dp))
     Text("Сравнение периодов", fontWeight = FontWeight.SemiBold, fontSize = 17.sp, modifier = Modifier.padding(top = 12.dp))
     Text("Текущий: ${dateTime(windows.current.first)} — ${dateTime(windows.current.last)}", color = Muted, fontSize = 11.sp)
