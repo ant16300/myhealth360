@@ -25,7 +25,7 @@ internal object ReminderRoute {
     }
 
     val choices = listOf(OTHER to "Обычное напоминание", MEASUREMENT_PRESSURE to "Измерение давления",
-        MEASUREMENT_WEIGHT to "Измерение веса", MEASUREMENT_PULSE to "Измерение пульса", MEDICINES to "Препараты")
+        MEASUREMENT_WEIGHT to "Измерение веса", MEASUREMENT_PULSE to "Измерение пульса", MEDICINES to "Препараты") + MedicalEvents.types
 
     fun measurementType(action: String): String? = when (action) {
         MEASUREMENT_PRESSURE -> "Давление"
