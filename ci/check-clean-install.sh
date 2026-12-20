@@ -69,6 +69,11 @@ grep -F 'OK (2 tests)' "$root/document-copy.log"
 adb shell am instrument -w -e class ru.health360.app.DoctorReportDeviceTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/report.log"
 grep -F 'OK (2 tests)' "$root/report.log"
 
+# Verify three years of synthetic measurements in isolated storage.
+adb shell am instrument -w -e class ru.health360.app.MultiYearDiaryTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/multi-year.log"
+grep -F 'OK (1 test)' "$root/multi-year.log"
+adb logcat -d -s MultiYearDiaryTest:I '*:S'
+
 # Verify report preparation, privacy and URI isolation.
 adb shell am instrument -w -e class ru.health360.app.PreparedReportTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/prepared-report.log"
 grep -F 'OK (1 test)' "$root/prepared-report.log"
