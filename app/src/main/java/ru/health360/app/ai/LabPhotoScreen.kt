@@ -44,12 +44,21 @@ fun LabPhotoScreen(dao: HealthDao) {
     var recognizedText by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("Выберите фотографию или скан лабораторного бланка.") }
     var busy by remember { mutableStateOf(false) }
+    var reviewBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var reviewedFile by remember { mutableStateOf<File?>(null) }
+    var privacyWarning by remember { mutableStateOf(false) }
     var askOwner by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        onDispose {
+            reviewedFile?.delete()
+        }
+    }
+    LaunchedEffect(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { LabPhotoPrivacy.prune(context) } }
     val documents by dao.documents().collectAsStateWithLifecycle(emptyList())
     var manualOpen by remember { mutableStateOf(false) }
     var manualEditing by remember { mutableStateOf<HealthDocument?>(null) }
 
-    fun recognize(uri: Uri) {
+    fun recognize(file: File) {
         busy = true
         status = "Распознаю текст на устройстве…"
         Thread {
@@ -63,22 +72,7 @@ fun LabPhotoScreen(dao: HealthDao) {
                     throw IllegalStateException("Не удалось создать каталог языковой модели")
                 }
                 OcrAssets.install(context, tessdataDir)
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                (context.contentResolver.openInputStream(uri) ?: error("Не удалось прочитать изображение")).use { BitmapFactory.decodeStream(it, null, bounds) }
-                require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Некорректное изображение" }
-                var sample = 1
-                while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 3200) sample *= 2
-                val options = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888 }
-                val decodedBitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-                    ?: throw IllegalStateException("Не удалось прочитать изображение")
-                bitmap = decodedBitmap
-                val orientation = runCatching {
-                    context.contentResolver.openInputStream(uri)?.use { stream ->
-                        android.media.ExifInterface(stream).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)
-                    } ?: 1
-                }.getOrDefault(1)
-                val oriented = OcrOrientation.correct(decodedBitmap, orientation)
-                if (oriented !== decodedBitmap) decodedBitmap.recycle()
+                val oriented = BitmapFactory.decodeFile(file.absolutePath) ?: error("Не удалось прочитать проверенное фото")
                 bitmap = oriented
                 val preparedBitmap = prepareForOcr(oriented)
                 ocrBitmap = preparedBitmap
@@ -102,10 +96,12 @@ fun LabPhotoScreen(dao: HealthDao) {
                     text.length + text.count { it.isDigit() } * 3 + text.count { it.isLetter() }
                 }.orEmpty()
                 Handler(Looper.getMainLooper()).post {
-                    recognizedText = result
-                    parsed = parseLabMarkers(result)
+                    privacyWarning = LabPhotoPrivacy.sensitiveText(result)
+                    recognizedText = if (privacyWarning) "" else result
+                    parsed = if (privacyWarning) emptyList() else parseLabMarkers(result)
                     saved = false
-                    status = if (result.isBlank()) "Текст не найден. Попробуйте фото без бликов, строго сверху и в хорошем фокусе."
+                    if (privacyWarning) { file.delete(); reviewedFile = null }
+                    status = if (privacyWarning) "В тексте возможны лишние персональные данные. Обрежьте фото иначе или введите результаты вручную. Ничего не сохранено." else if (result.isBlank()) "Текст не найден. Попробуйте фото без бликов, строго сверху и в хорошем фокусе."
                     else "Распознавание завершено. Обязательно сверьте цифры, запятые, единицы и референсы с оригиналом."
                     busy = false
                 }
@@ -130,7 +126,18 @@ fun LabPhotoScreen(dao: HealthDao) {
             parsed = emptyList()
             saved = false
             verified = false
-            askOwner = true
+            privacyWarning = false
+            reviewedFile?.delete()
+            reviewedFile = null
+            busy = true
+            scope.launch {
+                try {
+                    reviewBitmap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { LabPhotoPrivacy.decode(context, uri) }
+                    status = "Проверьте фото перед распознаванием."
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { status = "Не удалось открыть фото. Выберите другое или введите вручную." }
+                finally { busy = false }
+            }
         }
     }
 
@@ -150,11 +157,12 @@ fun LabPhotoScreen(dao: HealthDao) {
             }
         }
         Text("Распознавание по фото", style = MaterialTheme.typography.titleMedium)
+        Text("Один медицинский документ в кадре. Уберите посторонние документы и личные данные. Снимайте при хорошем освещении, без бликов; текст должен быть чётким и полностью видимым.", style = MaterialTheme.typography.bodySmall)
         Text("Распознавание выполняется на устройстве. Русская и английская языковые модели уже входят в приложение. Интернет не нужен.", style = MaterialTheme.typography.bodyMedium)
         Button(onClick = { picker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth(), enabled = !busy && !saving) {
             Text("Выбрать фото анализа")
         }
-        if (selectedUri != null) Text("Изображение выбрано", style = MaterialTheme.typography.labelMedium)
+        if (reviewedFile != null) Text("Проверенная копия фото", style = MaterialTheme.typography.labelMedium)
         if (owner != null) Text("Принадлежность: " + owner, style = MaterialTheme.typography.titleSmall)
         Text(status, style = MaterialTheme.typography.bodyMedium)
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -190,8 +198,8 @@ fun LabPhotoScreen(dao: HealthDao) {
                     Text("Я сверил(а) текст и значения с оригиналом", style = MaterialTheme.typography.bodyMedium)
                 }
                 Button(enabled = verified && owner != null && !saving, onClick = {
-                    val uri = selectedUri
-                    if (uri != null) scope.launch {
+                    val file = reviewedFile
+                    if (file != null && !privacyWarning) scope.launch {
                         saving = true
                         runCatching {
                             val summary = buildString {
@@ -202,9 +210,10 @@ fun LabPhotoScreen(dao: HealthDao) {
                                     parsed.forEach { append(it.name).append(": ").append(it.value).append(" ").append(it.unit).append("; референс: ").append(it.reference).append("; ").append(evaluateLabMarker(it.value, it.reference)).append("\n") }
                                 }
                             }
-                            DocumentStore.add(context, dao, uri, title = "Анализы — " + java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date()), note = summary)
+                            DocumentStore.addReviewedLab(context, dao, file, title = "Анализы — " + java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date()), note = summary)
+                            file.delete(); reviewedFile = null
                             saved = true
-                            status = "Анализ сохранён в архив. Сохранены текст и отдельная копия исходного фото."
+                            status = "Анализ сохранён в архив. Сохранены проверенные результаты и обрезанная копия фото без исходных метаданных."
                         }.onFailure { status = "Не удалось сохранить в архив: ${it.localizedMessage}" }
                         saving = false
                     }
@@ -254,29 +263,46 @@ fun LabPhotoScreen(dao: HealthDao) {
         }
     }
 
+    reviewBitmap?.let { bitmap ->
+        LabPhotoReview(bitmap,onApprove={file->
+            reviewBitmap=null
+            reviewedFile=file
+            askOwner=true
+        },onManual={
+            reviewBitmap=null
+            selectedUri=null
+            manualEditing=null
+            manualOpen=true
+        },onCancel={
+            reviewBitmap=null
+            selectedUri=null
+            status="Выберите другое фото или введите вручную."
+        })
+    }
+
     if (askOwner) {
         AlertDialog(
-            onDismissRequest = { askOwner = false },
+            onDismissRequest = { askOwner = false; reviewedFile?.delete(); reviewedFile = null },
             title = { Text("Чьи это анализы?") },
             text = { Text("Подтвердите владельца, чтобы не смешивать медицинские данные разных людей.") },
             confirmButton = {
                 TextButton(onClick = {
                     owner = "Ваши"
                     askOwner = false
-                    selectedUri?.let(::recognize)
+                    reviewedFile?.let(::recognize)
                 }) { Text("Да, мои") }
             },
             dismissButton = {
                 Column {
                     TextButton(onClick = {
-                        owner = "Другого человека"
                         askOwner = false
-                        selectedUri?.let(::recognize)
+                        reviewedFile?.delete(); reviewedFile = null
+                        status = "Этот дневник предназначен для ваших данных. Выберите свой анализ или введите результаты вручную."
                     }) { Text("Нет, чужие") }
                     TextButton(onClick = {
-                        owner = "Не подтверждён"
                         askOwner = false
-                        selectedUri?.let(::recognize)
+                        reviewedFile?.delete(); reviewedFile = null
+                        status = "Уточните принадлежность документа или введите результаты вручную."
                     }) { Text("Не уверен") }
                 }
             }
