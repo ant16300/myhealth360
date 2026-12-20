@@ -30,6 +30,8 @@ internal object StreamArchive {
         val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
         context.cacheDir.listFiles()?.filter { it.isDirectory && it.name.matches(Regex("restore-[0-9a-f-]{36}")) && it.lastModified() < cutoff }
             ?.forEach { it.deleteRecursively() }
+        context.cacheDir.listFiles()?.filter { it.isFile && it.name.startsWith("backup-candidate-") && it.name.endsWith(".tmp") && it.lastModified() < cutoff }
+            ?.forEach { it.delete() }
         Unit
     }
     private fun validate(m: Metadata) {
@@ -140,41 +142,50 @@ internal object StreamArchive {
     /** New copies are not encrypted. SHA-256 detects corruption, not malicious authorship. */
     suspend fun exportPlain(context: Context, uri: Uri, payload: BackupPayload, documents: List<HealthDocument>) =
         withContext(Dispatchers.IO) {
-            val target = context.contentResolver.openOutputStream(uri, "wt") ?: error("Не удалось открыть файл")
-            target.use { output ->
-                output.write(plainMagic)
-                val digest = java.security.MessageDigest.getInstance("SHA-256")
-                val checked = java.security.DigestOutputStream(output, digest)
-                writePayload(context, DataOutputStream(checked), payload, documents)
-                checked.on(false)
-                output.write(digest.digest())
-                output.flush()
-            }
-            // Reopen and verify the actual provider file before reporting success.
-            val verified = preparePlain(context, uri)
-            verified.discard()
+            // Complete and verify a private candidate before touching the destination provider.
+            val candidate = File.createTempFile("backup-candidate-", ".tmp", context.cacheDir)
+            try {
+                FileOutputStream(candidate).use { output ->
+                    output.write(plainMagic)
+                    val digest = java.security.MessageDigest.getInstance("SHA-256")
+                    val checked = java.security.DigestOutputStream(output, digest)
+                    writePayload(context, DataOutputStream(checked), payload, documents)
+                    checked.on(false)
+                    output.write(digest.digest())
+                    output.flush()
+                    output.fd.sync()
+                }
+                candidate.inputStream().use { verifyPlain(context, it).discard() }
+                val target = context.contentResolver.openOutputStream(uri, "wt") ?: error("Не удалось открыть файл")
+                target.use { output -> candidate.inputStream().use { it.copyTo(output, 64 * 1024) } }
+                // The provider may fail independently. Re-read the actual saved file.
+                preparePlain(context, uri).discard()
+            } finally { candidate.delete() }
         }
 
-    suspend fun preparePlain(context: Context, uri: Uri): Prepared = withContext(Dispatchers.IO) {
+    private fun verifyPlain(context: Context, input: InputStream): Prepared {
         val directory = File(context.cacheDir, "restore-" + UUID.randomUUID())
         require(directory.mkdirs())
         try {
-            val source = context.contentResolver.openInputStream(uri) ?: error("Копия недоступна")
-            source.use { input ->
-                require(isPlain(input)) { "Неизвестный формат копии" }
-                val digest = java.security.MessageDigest.getInstance("SHA-256")
-                val checked = java.security.DigestInputStream(input, digest)
-                val stream = DataInputStream(checked)
-                val prepared = readPayload(stream, directory)
-                checked.on(false)
-                val expected = ByteArray(32)
-                stream.readFully(expected)
-                require(stream.read() == -1 && java.security.MessageDigest.isEqual(expected, digest.digest())) {
-                    "Контрольная сумма копии не совпадает"
-                }
-                prepared
+            require(isPlain(input)) { "Неизвестный формат копии" }
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            val checked = java.security.DigestInputStream(input, digest)
+            val stream = DataInputStream(checked)
+            val prepared = readPayload(stream, directory)
+            require(prepared.documents != null) { "В полной резервной копии отсутствует архив" }
+            checked.on(false)
+            val expected = ByteArray(32)
+            stream.readFully(expected)
+            require(stream.read() == -1 && java.security.MessageDigest.isEqual(expected, digest.digest())) {
+                "Контрольная сумма копии не совпадает"
             }
+            return prepared
         } catch (e: Throwable) { directory.deleteRecursively(); throw e }
+    }
+
+    suspend fun preparePlain(context: Context, uri: Uri): Prepared = withContext(Dispatchers.IO) {
+        val source = context.contentResolver.openInputStream(uri) ?: error("Копия недоступна")
+        source.use { verifyPlain(context, it) }
     }
 
     suspend fun restore(context: Context, dao: HealthDao, prepared: Prepared) =
