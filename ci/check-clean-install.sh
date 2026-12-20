@@ -18,7 +18,7 @@ grep -F 'OK (1 test)' "$root/archive.log"
 
 # Verify that a streamed encrypted backup can restore documents larger than the previous limit.
 adb shell am instrument -w -e class ru.health360.app.StreamArchiveTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/stream-archive.log"
-grep -F 'OK (1 test)' "$root/stream-archive.log"
+grep -F 'OK (2 tests)' "$root/stream-archive.log"
 
 # Verify both bundled OCR languages initialize without a network download.
 adb shell am instrument -w -e class ru.health360.app.ai.OcrOfflineTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/ocr-offline.log"
@@ -26,7 +26,7 @@ grep -F 'OK (1 test)' "$root/ocr-offline.log"
 
 # Verify independent copies of newly imported medical documents.
 adb shell am instrument -w -e class ru.health360.app.DocumentStoreTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/document-copy.log"
-grep -F 'OK (1 test)' "$root/document-copy.log"
+grep -F 'OK (2 tests)' "$root/document-copy.log"
 
 # Verify paginated report creation on Android.
 adb shell am instrument -w -e class ru.health360.app.DoctorReportDeviceTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/report.log"
