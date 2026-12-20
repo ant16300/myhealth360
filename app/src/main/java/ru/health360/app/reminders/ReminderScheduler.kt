@@ -132,12 +132,12 @@ class ReminderReceiver : BroadcastReceiver() {
                 when (intent.action) {
                     ReminderScheduler.SNOOZE -> ReminderScheduler.snooze(context, reminder, occurrence)
                     ReminderScheduler.SNOOZED -> {
-                        if (if (MedicalEvents.isMedical(reminder.actionType)) reminder.medicalNotifyAt == occurrence && System.currentTimeMillis() <= (reminder.medicalAt ?: 0L) else reminder.hour == intent.getIntExtra("hour", -1) && reminder.minute == intent.getIntExtra("minute", -1))
+                        if (if (MedicalEvents.isMedical(reminder.actionType)) reminder.medicalNotifyAt == occurrence && System.currentTimeMillis() <= (reminder.medicalAt ?: 0L) + 60 * 60_000L else reminder.hour == intent.getIntExtra("hour", -1) && reminder.minute == intent.getIntExtra("minute", -1))
                             ReminderScheduler.show(context, reminder, occurrence)
                     }
                     null -> {
                         val now = ZonedDateTime.now()
-                        if (if (MedicalEvents.isMedical(reminder.actionType)) reminder.medicalNotifyAt == occurrence && now.toInstant().toEpochMilli() <= (reminder.medicalAt ?: 0L) else ReminderDates.matchesDay(now, reminder.weekdaysMask, reminder.monthDay) && reminder.hour == intent.getIntExtra("hour", -1) && reminder.minute == intent.getIntExtra("minute", -1)) {
+                        if (if (MedicalEvents.isMedical(reminder.actionType)) reminder.medicalNotifyAt == occurrence && now.toInstant().toEpochMilli() <= (reminder.medicalAt ?: 0L) + 60 * 60_000L else ReminderDates.matchesDay(now, reminder.weekdaysMask, reminder.monthDay) && reminder.hour == intent.getIntExtra("hour", -1) && reminder.minute == intent.getIntExtra("minute", -1)) {
                             ReminderScheduler.show(context, reminder, occurrence.takeIf { it > 0L } ?: System.currentTimeMillis())
                         }
                         ReminderScheduler.scheduleNext(context, reminder)
