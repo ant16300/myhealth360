@@ -24,6 +24,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
 import kotlinx.coroutines.launch
 import ru.health360.app.data.HealthDao
+import ru.health360.app.data.HealthDocument
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ru.health360.app.data.DocumentStore
 import com.googlecode.tesseract.android.TessBaseAPI
 import java.io.File
@@ -43,6 +45,9 @@ fun LabPhotoScreen(dao: HealthDao) {
     var status by remember { mutableStateOf("Выберите фотографию или скан лабораторного бланка.") }
     var busy by remember { mutableStateOf(false) }
     var askOwner by remember { mutableStateOf(false) }
+    val documents by dao.documents().collectAsStateWithLifecycle(emptyList())
+    var manualOpen by remember { mutableStateOf(false) }
+    var manualEditing by remember { mutableStateOf<HealthDocument?>(null) }
 
     fun recognize(uri: Uri) {
         busy = true
@@ -130,7 +135,21 @@ fun LabPhotoScreen(dao: HealthDao) {
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Анализы по фото", style = MaterialTheme.typography.headlineSmall)
+        Text("Анализы", style = MaterialTheme.typography.headlineSmall)
+        OutlinedButton(onClick = { manualEditing = null; manualOpen = true }, modifier = Modifier.fillMaxWidth(), enabled = !busy && !saving) {
+            Text("Ввести вручную")
+        }
+        val manualEntries = documents.filter { it.mimeType == DocumentStore.manualLabMime }
+        if (manualEntries.isNotEmpty()) {
+            Text("Введённые вручную", style = MaterialTheme.typography.titleMedium)
+            manualEntries.forEach { entry ->
+                OutlinedButton(onClick = { manualEditing = entry; manualOpen = true },
+                    modifier = Modifier.fillMaxWidth(), enabled = !busy && !saving) {
+                    Text(entry.title)
+                }
+            }
+        }
+        Text("Распознавание по фото", style = MaterialTheme.typography.titleMedium)
         Text("Распознавание выполняется на устройстве. Русская и английская языковые модели уже входят в приложение. Интернет не нужен.", style = MaterialTheme.typography.bodyMedium)
         Button(onClick = { picker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth(), enabled = !busy && !saving) {
             Text("Выбрать фото анализа")
@@ -192,6 +211,46 @@ fun LabPhotoScreen(dao: HealthDao) {
                 }, modifier = Modifier.fillMaxWidth()) { Text("Сохранить анализ в архив") }
             } else Text("Сохранено в архив", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
             Text("Это предварительное распознавание, не медицинское заключение. Автоматическая оценка не заменяет проверку оригинала и не учитывает возраст, пол, беременность, лекарства и клинический контекст. Не меняйте лечение по этим отметкам.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
+    }
+
+    if (manualOpen) {
+        key(manualEditing?.id) {
+            var title by remember { mutableStateOf(manualEditing?.title.orEmpty()) }
+            var results by remember { mutableStateOf(manualEditing?.note.orEmpty()) }
+            var error by remember { mutableStateOf(false) }
+            AlertDialog(
+                onDismissRequest = { if (!saving) manualOpen = false },
+                title = { Text(if (manualEditing == null) "Ввести анализ вручную" else "Изменить анализ") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Введите название, дату и результаты по лабораторному бланку. Фото не требуется.")
+                        OutlinedTextField(title, { title = it.take(1024) }, enabled = !saving,
+                            label = { Text("Название анализа") }, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(results, { results = it.take(100_000) }, enabled = !saving,
+                            label = { Text("Дата, показатели, значения, единицы и референсы") },
+                            minLines = 4, modifier = Modifier.fillMaxWidth())
+                        if (error) Text("Не удалось сохранить анализ. Введённые данные не потеряны.", color = MaterialTheme.colorScheme.error)
+                    }
+                },
+                confirmButton = {
+                    TextButton(enabled = !saving && title.isNotBlank() && results.isNotBlank(), onClick = {
+                        saving = true
+                        error = false
+                        val previous = manualEditing
+                        scope.launch {
+                            try {
+                                DocumentStore.saveManualLab(context, dao, previous, title, results)
+                                manualOpen = false
+                                status = "Анализ сохранён в архив."
+                            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                            catch (_: Exception) { error = true }
+                            finally { saving = false }
+                        }
+                    }) { Text("Сохранить") }
+                },
+                dismissButton = { TextButton(enabled = !saving, onClick = { manualOpen = false }) { Text("Отмена") } }
+            )
         }
     }
 
