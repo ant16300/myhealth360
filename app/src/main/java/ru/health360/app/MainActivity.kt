@@ -71,10 +71,12 @@ private val Muted: Color @Composable get() = MaterialTheme.colorScheme.onSurface
 
 class MainActivity : ComponentActivity() {
     private var requestedReminderId by mutableLongStateOf(0L)
+    private var requestedReminderOccurrence by mutableLongStateOf(0L)
     private var requestedMedicationOccurrence by mutableLongStateOf(0L)
 
     private fun readReminderIntent(intent: Intent?) {
         if (intent?.action == ReminderRoute.OPEN_ACTION) {
+            requestedReminderOccurrence = intent.getLongExtra(ReminderRoute.EXTRA_OCCURRENCE, 0L).coerceAtLeast(0L)
             requestedReminderId = intent.getLongExtra(ReminderRoute.EXTRA_ID, 0L).coerceAtLeast(0L)
         } else if (intent?.action == MedicationAlarm.OPEN) {
             requestedMedicationOccurrence = intent.getLongExtra(MedicationAlarm.OCCURRENCE, 0L).coerceAtLeast(0L)
@@ -89,6 +91,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putLong("pending_reminder_id", requestedReminderId)
+        outState.putLong("pending_reminder_occurrence", requestedReminderOccurrence)
         outState.putLong("pending_medication_occurrence", requestedMedicationOccurrence)
         super.onSaveInstanceState(outState)
     }
@@ -98,6 +101,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) readReminderIntent(intent)
         else {
             requestedReminderId = savedInstanceState.getLong("pending_reminder_id", 0L)
+            requestedReminderOccurrence = savedInstanceState.getLong("pending_reminder_occurrence", 0L)
             requestedMedicationOccurrence = savedInstanceState.getLong("pending_medication_occurrence", 0L)
         }
         // Discard the experimental lock settings; opening the diary never requires app authentication.
@@ -131,7 +135,8 @@ class MainActivity : ComponentActivity() {
                 }
                 val ready = dao
                 if (ready != null) HealthApp(ready, appearance, onAppearance = { appearance = it; prefs.edit().putString("mode", it).apply() },
-                    reminderRequest = requestedReminderId, onReminderConsumed = { requestedReminderId = 0L },
+                    reminderRequest = requestedReminderId, reminderOccurrence = requestedReminderOccurrence,
+                    onReminderConsumed = { requestedReminderId = 0L; requestedReminderOccurrence = 0L },
                     medicationRequest = requestedMedicationOccurrence, onMedicationConsumed = { requestedMedicationOccurrence = 0L })
                 else Surface(modifier = Modifier.fillMaxSize()) {
                     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -152,17 +157,19 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable private fun HealthApp(dao: HealthDao, appearance: String, onAppearance: (String) -> Unit,
-    reminderRequest: Long, onReminderConsumed: () -> Unit, medicationRequest: Long, onMedicationConsumed: () -> Unit) {
+    reminderRequest: Long, reminderOccurrence: Long, onReminderConsumed: () -> Unit, medicationRequest: Long, onMedicationConsumed: () -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var requestedMeasurement by rememberSaveable { mutableStateOf<String?>(null) }
     var genericReminderId by rememberSaveable { mutableLongStateOf(0L) }
     var requestedMeasurementId by rememberSaveable { mutableLongStateOf(0L) }
+    var activeReminderOccurrence by rememberSaveable { mutableLongStateOf(0L) }
     var medicationOccurrence by rememberSaveable { mutableLongStateOf(0L) }
-    LaunchedEffect(reminderRequest, requestedMeasurement, genericReminderId, medicationOccurrence) {
+    LaunchedEffect(reminderRequest, reminderOccurrence, requestedMeasurement, genericReminderId, medicationOccurrence) {
         if (reminderRequest <= 0L || medicationOccurrence > 0L) return@LaunchedEffect
         // Keep a different incoming event pending until the current dialog is closed.
         if (requestedMeasurement != null || genericReminderId > 0L) {
-            if (reminderRequest == requestedMeasurementId || reminderRequest == genericReminderId) onReminderConsumed()
+            if ((reminderRequest == requestedMeasurementId || reminderRequest == genericReminderId) &&
+                reminderOccurrence == activeReminderOccurrence) onReminderConsumed()
             return@LaunchedEffect
         }
         val reminder = try { dao.reminderById(reminderRequest) }
@@ -170,7 +177,9 @@ class MainActivity : ComponentActivity() {
             catch (_: Exception) { null }
         // The database lookup can suspend while a medication event opens.
         if (medicationOccurrence > 0L) return@LaunchedEffect
-        if (reminder != null && reminder.enabled) {
+        if (reminder != null && reminder.enabled && (reminderOccurrence == 0L ||
+            (ru.health360.app.reminders.ReminderDates.isCurrentOccurrence(java.time.ZonedDateTime.now(), reminder, reminderOccurrence) &&
+                !ru.health360.app.reminders.ReminderDates.isHandled(reminder, reminderOccurrence)))) {
             val action = ReminderRoute.action(reminder)
             val measurement = ReminderRoute.measurementType(action)
             when {
@@ -179,11 +188,12 @@ class MainActivity : ComponentActivity() {
                     if (requestedMeasurement == null) {
                         requestedMeasurement = measurement
                         requestedMeasurementId = reminder.id
+                        activeReminderOccurrence = reminderOccurrence
                         tab = 1
                     }
                 }
                 action == ReminderRoute.MEDICINES -> { if (requestedMeasurement == null) tab = 2 }
-                else -> { if (requestedMeasurement == null) { tab = 3; genericReminderId = reminder.id } }
+                else -> { if (requestedMeasurement == null) { tab = 3; genericReminderId = reminder.id; activeReminderOccurrence = reminderOccurrence } }
             }
         }
         onReminderConsumed()
@@ -503,7 +513,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             when (tab) {
-                0 -> HomeScreen(measurements, medicines.count { it.active }, reminders, onOpenDiary = { tab = 1 }, onOpenMedicines = { tab = 2 }, onOpenReminders = { tab = 3 }, onMedicalEvent = { id -> tab = 3; genericReminderId = id })
+                0 -> HomeScreen(measurements, medicines.count { it.active }, reminders, onOpenDiary = { tab = 1 }, onOpenMedicines = { tab = 2 }, onOpenReminders = { tab = 3 }, onMedicalEvent = { id -> tab = 3; activeReminderOccurrence = 0L; genericReminderId = id })
                 1 -> MeasurementsScreen(measurements, onAdd = { records -> dao.saveMeasurements(records) }, onDelete = { item -> scope.launch { dao.deleteMeasurement(item) } })
                 2 -> MedicinesScreen(medicines, intakes, onSave = { scope.launch { dao.saveMedicine(it) } }, onDelete = { scope.launch { dao.deleteMedicine(it) } }, onToggle = { scope.launch { dao.saveMedicine(it.copy(active = !it.active)) } }, onTake = { med -> scope.launch { dao.addIntake(MedicationIntake(medicineId = med.id, medicineName = med.name, dose = med.dose)) } })
                 3 -> RemindersScreen(reminders, notificationsEnabled = notificationsEnabled, onRequestNotifications = requestNotifications, onSave = { scope.launch { dao.saveReminder(it) } }, onDelete = { id -> scope.launch { dao.deleteReminder(id); ReminderScheduler.cancel(context, id) } }, onToggle = { scope.launch { dao.saveReminder(it.copy(enabled = !it.enabled)) } })
@@ -549,22 +559,28 @@ class MainActivity : ComponentActivity() {
     requestedMeasurement?.let { type ->
         key(requestedMeasurementId) {
             MeasurementDialog(initial = null, initialType = type,
-                onDismiss = { requestedMeasurement = null; requestedMeasurementId = 0L },
+                onDismiss = { requestedMeasurement = null; requestedMeasurementId = 0L; activeReminderOccurrence = 0L },
                 onSave = { records ->
-                    dao.saveMeasurements(records)
+                    val id = requestedMeasurementId
+                    val occurrence = activeReminderOccurrence
+                    dao.saveMeasurementsFromReminder(id, occurrence, records, java.time.ZonedDateTime.now())
+                    if (occurrence > 0L && records.any { it.type == type }) {
+                        runCatching { ReminderScheduler.dismissOccurrence(context, id, occurrence) }
+                    }
                     requestedMeasurement = null
                     requestedMeasurementId = 0L
+                    activeReminderOccurrence = 0L
                 })
         }
     }
     // A deleted event must not leave the notification route permanently blocked.
     LaunchedEffect(genericReminderId, reminders) {
         val id = genericReminderId
-        if (id > 0L && dao.reminderById(id) == null && genericReminderId == id) genericReminderId = 0L
+        if (id > 0L && dao.reminderById(id) == null && genericReminderId == id) { genericReminderId = 0L; activeReminderOccurrence = 0L }
     }
     if (genericReminderId > 0L) reminders.firstOrNull { it.id == genericReminderId }?.let { reminder ->
         AlertDialog(
-            onDismissRequest = { genericReminderId = 0L },
+            onDismissRequest = { genericReminderId = 0L; activeReminderOccurrence = 0L },
             title = { Text(reminder.title) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -587,7 +603,27 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { genericReminderId = 0L }) { Text("Закрыть") } }
+            confirmButton = {
+                if (activeReminderOccurrence > 0L && ReminderRoute.action(reminder) == ReminderRoute.OTHER) {
+                    TextButton(onClick = {
+                        val occurrence = activeReminderOccurrence
+                        scope.launch {
+                            try {
+                                if (dao.markReminderOccurrence(reminder.id, occurrence, "completed", java.time.ZonedDateTime.now())) {
+                                    ReminderScheduler.dismissOccurrence(context, reminder.id, occurrence)
+                                    genericReminderId = 0L
+                                    activeReminderOccurrence = 0L
+                                } else Toast.makeText(context, "Напоминание больше не действует", Toast.LENGTH_SHORT).show()
+                            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                            catch (_: Exception) { Toast.makeText(context, "Не удалось сохранить отметку", Toast.LENGTH_SHORT).show() }
+                        }
+                    }) { Text("Выполнено") }
+                } else TextButton(onClick = { genericReminderId = 0L; activeReminderOccurrence = 0L }) { Text("Закрыть") }
+            },
+            dismissButton = {
+                if (activeReminderOccurrence > 0L && ReminderRoute.action(reminder) == ReminderRoute.OTHER)
+                    TextButton(onClick = { genericReminderId = 0L; activeReminderOccurrence = 0L }) { Text("Закрыть") }
+            }
         )
     }
     if (legacyModelOffer) legacyModelBytes?.let { bytes ->
@@ -1076,7 +1112,7 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
         OutlinedButton(onClick = onRequestNotifications, modifier = Modifier.fillMaxWidth()) { Text("Включить уведомления") }
     }
     Button(onClick = { show = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Создать напоминание") }
-    LazyColumn { items(items, key = { it.id }) { r -> Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = Panel)) { Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(r.title, fontWeight = FontWeight.Bold); Text(r.medicalAt?.let { MedicalEvents.dateLabel(it) } ?: String.format(Locale.getDefault(), "%02d:%02d", r.hour, r.minute), color = Mint); Text(r.details, color = Muted, fontSize = 12.sp); Text(if (MedicalEvents.isMedical(r.actionType)) "Медицинское событие" else if (r.monthDay > 0) "Ежемесячно: ${r.monthDay}-го числа" else daysLabel(r.weekdaysMask), color = Muted, fontSize = 11.sp) }; Switch(r.enabled, { onToggle(r) }); IconButton(onClick = { editing = r }) { Icon(Icons.Default.Edit, "Изменить напоминание") }; IconButton(onClick = { deleting = r }) { Icon(Icons.Default.Delete, "Удалить") } } } } }
+    LazyColumn { items(items, key = { it.id }) { r -> Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = Panel)) { Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(r.title, fontWeight = FontWeight.Bold); Text(r.medicalAt?.let { MedicalEvents.dateLabel(it) } ?: String.format(Locale.getDefault(), "%02d:%02d", r.hour, r.minute), color = Mint); Text(r.details, color = Muted, fontSize = 12.sp); r.lastHandledOccurrence?.let { at -> Text((if (r.lastHandledStatus == "completed") "Выполнено: " else "Пропущено: ") + MedicalEvents.dateLabel(at), color = Muted, fontSize = 11.sp) }; Text(if (MedicalEvents.isMedical(r.actionType)) "Медицинское событие" else if (r.monthDay > 0) "Ежемесячно: ${r.monthDay}-го числа" else daysLabel(r.weekdaysMask), color = Muted, fontSize = 11.sp) }; Switch(r.enabled, { onToggle(r) }); IconButton(onClick = { editing = r }) { Icon(Icons.Default.Edit, "Изменить напоминание") }; IconButton(onClick = { deleting = r }) { Icon(Icons.Default.Delete, "Удалить") } } } } }
     if (show || editing != null) ReminderDialog(initial = editing, onDismiss = { show = false; editing = null }, onSave = { onSave(it); show = false; editing = null })
     deleting?.let { row -> ConfirmDelete("Удалить напоминание «${row.title}»?", { deleting = null }) { onDelete(row.id); deleting = null } }
 }

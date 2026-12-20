@@ -69,7 +69,7 @@ object ReminderScheduler {
     }
 
     internal fun snooze(context: Context, reminder: Reminder, occurrence: Long) {
-        if (!ReminderDates.isCurrentOccurrence(ZonedDateTime.now(), reminder, occurrence)) return
+        if (ReminderDates.isHandled(reminder, occurrence) || !ReminderDates.isCurrentOccurrence(ZonedDateTime.now(), reminder, occurrence)) return
         val intent = actionIntent(context, reminder.id, occurrence, SNOOZED)
             .putExtra("hour", reminder.hour).putExtra("minute", reminder.minute)
         val pending = PendingIntent.getBroadcast(context, 0, intent,
@@ -78,7 +78,7 @@ object ReminderScheduler {
         cancelMatchingNotification(context, reminder.id, occurrence)
     }
 
-    internal fun skip(context: Context, id: Long, occurrence: Long) {
+    internal fun dismissOccurrence(context: Context, id: Long, occurrence: Long) {
         val pending = PendingIntent.getBroadcast(context, 0, actionIntent(context, id, occurrence, SNOOZED),
             PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)
         if (pending != null) { alarm(context).cancel(pending); pending.cancel() }
@@ -100,7 +100,7 @@ object ReminderScheduler {
 
     @Synchronized
     internal fun show(context: Context, reminder: Reminder, occurrence: Long) {
-        if (!ReminderDates.isCurrentOccurrence(ZonedDateTime.now(), reminder, occurrence)) return
+        if (ReminderDates.isHandled(reminder, occurrence) || !ReminderDates.isCurrentOccurrence(ZonedDateTime.now(), reminder, occurrence)) return
         manager(context).createNotificationChannel(NotificationChannel(CHANNEL, "Напоминания", NotificationManager.IMPORTANCE_DEFAULT))
         val publicVersion = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification_health).setContentTitle("Моё здоровье")
@@ -108,6 +108,7 @@ object ReminderScheduler {
         val openIntent = Intent(context, MainActivity::class.java).setAction(ReminderRoute.OPEN_ACTION)
             .setData(Uri.parse("health360://reminder/${reminder.id}/$occurrence"))
             .putExtra(ReminderRoute.EXTRA_ID, reminder.id)
+            .putExtra(ReminderRoute.EXTRA_OCCURRENCE, occurrence)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val open = PendingIntent.getActivity(context, 0, openIntent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -138,11 +139,13 @@ class ReminderReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val occurrence = ReminderScheduler.occurrence(intent)
+                val dao = HealthDatabase.get(context).dao()
                 if (intent.action == ReminderScheduler.SKIP) {
-                    ReminderScheduler.skip(context, id, occurrence)
+                    dao.markReminderOccurrence(id, occurrence, "skipped", ZonedDateTime.now())
+                    ReminderScheduler.dismissOccurrence(context, id, occurrence)
                     return@launch
                 }
-                val reminder = HealthDatabase.get(context).dao().reminderById(id) ?: return@launch
+                val reminder = dao.reminderById(id) ?: return@launch
                 if (!reminder.enabled) return@launch
                 when (intent.action) {
                     ReminderScheduler.SNOOZE -> ReminderScheduler.snooze(context, reminder, occurrence)

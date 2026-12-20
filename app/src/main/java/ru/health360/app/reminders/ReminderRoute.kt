@@ -6,6 +6,7 @@ import java.util.Locale
 internal object ReminderRoute {
     const val OPEN_ACTION = "ru.health360.app.OPEN_REMINDER"
     const val EXTRA_ID = "reminder_id"
+    const val EXTRA_OCCURRENCE = "reminder_occurrence"
     const val MEASUREMENT_PRESSURE = "pressure"
     const val MEASUREMENT_WEIGHT = "weight"
     const val MEASUREMENT_PULSE = "pulse"

@@ -73,6 +73,10 @@ grep -F 'OK (2 tests)' "$root/report.log"
 adb shell am instrument -w -e class ru.health360.app.PreparedReportTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/prepared-report.log"
 grep -F 'OK (1 test)' "$root/prepared-report.log"
 
+# Verify atomic reminder completion and distinct skip status.
+adb shell am instrument -w -e class ru.health360.app.ReminderCompletionTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/reminder-completion.log"
+grep -F 'OK (1 test)' "$root/reminder-completion.log"
+
 # Verify voluntary medication confirmations are idempotent.
 adb shell am instrument -w -e class ru.health360.app.MedicationConfirmationTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/medication-confirm.log"
 grep -F 'OK (1 test)' "$root/medication-confirm.log"

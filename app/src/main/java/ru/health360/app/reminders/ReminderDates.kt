@@ -36,6 +36,9 @@ object ReminderDates {
         }
         return null
     }
+    internal fun isHandled(reminder: ru.health360.app.data.Reminder, occurrence: Long): Boolean =
+        occurrence > 0L && (reminder.lastHandledOccurrence ?: 0L) >= occurrence
+
     /** Reject obsolete alarm actions without discarding a delayed alarm merely because midnight passed. */
     internal fun isCurrentOccurrence(now: ZonedDateTime, reminder: ru.health360.app.data.Reminder, occurrence: Long): Boolean {
         if (!reminder.enabled || occurrence <= 0L || occurrence > now.toInstant().toEpochMilli()) return false
