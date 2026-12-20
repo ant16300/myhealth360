@@ -542,17 +542,17 @@ class MainActivity : ComponentActivity() {
                             oldReminders.forEach { ReminderScheduler.cancel(context, it.id) }
                             withContext(Dispatchers.IO) {
                                 oldDocuments.forEach { ArchiveBackup.deleteOwned(context, it.uri) }
-                                java.io.File(context.cacheDir, "reports").deleteRecursively()
-                                context.cacheDir.listFiles()?.filter { it.name.startsWith("restore-") || it.name.startsWith("backup-candidate-") }?.forEach { it.deleteRecursively() }
+                                val temporaryFilesCleared = ru.health360.app.data.DiaryTemporaryFiles.clear(context.cacheDir)
                                 context.contentResolver.persistedUriPermissions.forEach { permission ->
                                     runCatching { context.contentResolver.releasePersistableUriPermission(permission.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                                 }
+                                check(temporaryFilesCleared) { "Не все временные файлы удалены" }
                             }
                             Toast.makeText(context, "Локальный дневник очищен", Toast.LENGTH_LONG).show()
                         } catch (e: Exception) { Toast.makeText(context, "Ошибка очистки", Toast.LENGTH_LONG).show() }
                         finally { backupBusy = false }
                     }
-                }, busy = backupBusy, onRemoveLegacyModel = if (legacyModelBytes != null) ({ legacyModelError = false; legacyModelOffer = true }) else null)
+                }, busy = backupBusy || reportBusy || documentBusy, onRemoveLegacyModel = if (legacyModelBytes != null) ({ legacyModelError = false; legacyModelOffer = true }) else null)
             }
         }
     }

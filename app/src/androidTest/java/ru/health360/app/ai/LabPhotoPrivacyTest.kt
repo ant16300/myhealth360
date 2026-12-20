@@ -13,6 +13,26 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class LabPhotoPrivacyTest {
+    @Test fun diaryEraseClearsOnlyOwnedMedicalTemporaryFiles() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = java.io.File(ctx.cacheDir, "synthetic-erase-test-" + java.util.UUID.randomUUID())
+        assertTrue(root.mkdirs())
+        try {
+            val owned = listOf("reports/report.pdf", "lab-preview/lab-test.jpg",
+                "restore-12345678-1234-1234-1234-123456789abc/data.bin", "backup-candidate-test.tmp")
+            val unrelated = listOf("other-cache/data.bin", "restore-unrelated/data.bin", "backup-candidate-user.pdf")
+            for (name in owned + unrelated) {
+                val file = java.io.File(root, name)
+                file.parentFile?.mkdirs()
+                file.writeText("synthetic")
+            }
+            assertTrue(ru.health360.app.data.DiaryTemporaryFiles.clear(root))
+            owned.forEach { assertFalse(java.io.File(root, it).exists()) }
+            unrelated.forEach { assertTrue(java.io.File(root, it).isFile) }
+            assertTrue(ru.health360.app.data.DiaryTemporaryFiles.clear(root))
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun qualityChecksAndMetadataFreeCrop() {
         val ctx=InstrumentationRegistry.getInstrumentation().targetContext
         val source=Bitmap.createBitmap(1200,1600,Bitmap.Config.ARGB_8888)
