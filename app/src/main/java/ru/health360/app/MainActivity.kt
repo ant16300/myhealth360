@@ -352,10 +352,11 @@ class MainActivity : ComponentActivity() {
             try {
                 val snapshot = dao.snapshotBackup()
                 val now = System.currentTimeMillis()
-                val report = ru.health360.app.data.DoctorReport.build(snapshot, reportDays, now, reportIncludeMeds, java.time.ZoneId.systemDefault())
+                val days = reportDays
+                val includeMeds = reportIncludeMeds
                 withContext(Dispatchers.IO) {
                     context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
-                        ru.health360.app.data.DoctorReport.writePdf(report, out)
+                        CompactDoctorPdf.write(context, snapshot, days, now, includeMeds, java.time.ZoneId.systemDefault(), out)
                     } ?: error("Не удалось записать PDF")
                 }
                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
