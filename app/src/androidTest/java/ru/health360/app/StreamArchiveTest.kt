@@ -129,4 +129,30 @@ class StreamArchiveTest {
         } finally { backup.delete() }
         Unit
     }
+
+    @Test fun invalidSourceDoesNotOverwriteExistingDestinationAndThemeRoundTrips() = runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val dao = HealthDatabase.get(ctx).dao()
+        val (payload, documents) = dao.snapshotWithDocuments()
+        val directory = File(ctx.filesDir, "restored_archive").apply { mkdirs() }
+        val destination = File(directory, UUID.randomUUID().toString() + ".bin")
+        val missing = File(directory, UUID.randomUUID().toString() + ".bin")
+        val target = FileProvider.getUriForFile(ctx, ctx.packageName + ".archive", destination)
+        val invalid = HealthDocument(title="Unavailable fixture", uri=FileProvider.getUriForFile(ctx,ctx.packageName+".archive",missing).toString())
+        try {
+            StreamArchive.exportPlain(ctx,target,payload.copy(appearanceMode="dark"),documents)
+            val previousDigest = MessageDigest.getInstance("SHA-256").digest(destination.readBytes())
+            assertTrue(runCatching { StreamArchive.exportPlain(ctx,target,payload,documents+invalid) }.isFailure)
+            assertArrayEquals(previousDigest,MessageDigest.getInstance("SHA-256").digest(destination.readBytes()))
+            val verified=StreamArchive.preparePlain(ctx,target)
+            try {
+                assertEquals("dark",verified.payload.appearanceMode)
+                assertEquals(payload.measurements,verified.payload.measurements)
+                assertEquals(documents.size,verified.documents?.size)
+            } finally { verified.discard() }
+            assertTrue(runCatching { StreamArchive.exportPlain(ctx,target,payload.copy(appearanceMode="invalid"),documents) }.isFailure)
+            assertArrayEquals(previousDigest,MessageDigest.getInstance("SHA-256").digest(destination.readBytes()))
+        } finally { destination.delete() }
+        Unit
+    }
 }
