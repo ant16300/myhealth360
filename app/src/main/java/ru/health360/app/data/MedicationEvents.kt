@@ -10,6 +10,12 @@ internal object MedicationEvents {
     data class Entry(val medicineId:Long,val name:String,val dose:String,val confirm:Boolean)
     data class Event(val occurrence:Long,val entries:List<Entry>)
 
+    private fun scheduled(day:LocalDate,slot:MedicationSlot,zone:ZoneId):Long? {
+        val local=day.atTime(LocalTime.of(slot.minuteOfDay/60,slot.minuteOfDay%60))
+        // Nonexistent local times during a daylight-saving gap are not silently moved.
+        val offset=zone.rules.getValidOffsets(local).firstOrNull() ?: return null
+        return local.toInstant(offset).toEpochMilli()
+    }
     private fun plans(medicines:List<Medicine>) = medicines.filter { it.active }.mapNotNull { med ->
         val plan=MedicationSchedules.decode(med.structuredSchedule)
         if(plan?.remind==true)med to plan else null
@@ -19,8 +25,7 @@ internal object MedicationEvents {
         val rows=plans(medicines).flatMap { (med,plan) ->
             if(!plan.matches(time.toLocalDate()))emptyList()
             else plan.slots.filter { slot ->
-                val scheduled=time.toLocalDate().atTime(LocalTime.of(slot.minuteOfDay/60,slot.minuteOfDay%60)).atZone(zone)
-                scheduled.toInstant().toEpochMilli()==occurrence
+                scheduled(time.toLocalDate(),slot,zone)==occurrence
             }.map { Entry(med.id,med.name,it.dose,plan.confirm) }
         }.sortedWith(compareBy({it.name},{it.medicineId}))
         return Event(occurrence,rows)
@@ -31,9 +36,7 @@ internal object MedicationEvents {
             val day=now.toLocalDate().plusDays(offset.toLong())
             val result=plans.flatMap { (_,plan) ->
                 if(!plan.matches(day))emptyList()
-                else plan.slots.map {
-                    day.atTime(LocalTime.of(it.minuteOfDay/60,it.minuteOfDay%60)).atZone(now.zone).toInstant().toEpochMilli()
-                }
+                else plan.slots.mapNotNull { scheduled(day,it,now.zone) }
             }.filter{it>now.toInstant().toEpochMilli()}.minOrNull()
             if(result!=null)return result
         }
