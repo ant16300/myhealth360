@@ -285,7 +285,8 @@ class MainActivity : ComponentActivity() {
             scope.launch {
                 try {
                     val (payload, archive) = dao.snapshotWithDocuments()
-                    StreamArchive.exportPlain(context, uri, payload, archive)
+                    require(uri.toString() != lastBackupUri) { "Выберите новый файл, не заменяя последнюю проверенную копию" }
+                    StreamArchive.exportPlain(context, uri, payload.copy(appearanceMode = appearance), archive)
                     runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                     val verifiedAt = System.currentTimeMillis()
                     backupPrefs.edit().putLong("last_verified_at", verifiedAt).putString("last_uri", uri.toString()).apply()
@@ -293,7 +294,7 @@ class MainActivity : ComponentActivity() {
                     lastBackupUri = uri.toString()
                     Toast.makeText(context, "Резервная копия создана и проверена", Toast.LENGTH_LONG).show()
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (_: Exception) { Toast.makeText(context, "Копия не создана или не прошла проверку. Предыдущая копия не изменена.", Toast.LENGTH_LONG).show() }
+                catch (_: Exception) { Toast.makeText(context, "Копия не создана или не прошла проверку. Проверьте свободное место и выберите новый файл. Последняя проверенная копия не обновлена.", Toast.LENGTH_LONG).show() }
                 finally { backupBusy = false }
             }
         }
@@ -518,6 +519,8 @@ class MainActivity : ComponentActivity() {
                             oldReminders.forEach { ReminderScheduler.cancel(context, it.id) }
                             withContext(Dispatchers.IO) {
                                 oldDocuments.forEach { ArchiveBackup.deleteOwned(context, it.uri) }
+                                java.io.File(context.cacheDir, "reports").deleteRecursively()
+                                context.cacheDir.listFiles()?.filter { it.name.startsWith("restore-") || it.name.startsWith("backup-candidate-") }?.forEach { it.deleteRecursively() }
                                 context.contentResolver.persistedUriPermissions.forEach { permission ->
                                     runCatching { context.contentResolver.releasePersistableUriPermission(permission.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                                 }
@@ -719,9 +722,13 @@ class MainActivity : ComponentActivity() {
                     runCatching {
                         val previousIds = dao.exportReminders().map { it.id }
                         if (staged != null) StreamArchive.restore(context, dao, staged) else ArchiveBackup.restore(context, dao, payload)
-                        previousIds.forEach { ReminderScheduler.cancel(context, it) }
-                        ReminderScheduler.scheduleAll(context, dao.exportReminders())
-                        Toast.makeText(context, if (count == null) "Данные восстановлены. Архив не изменён." else "Данные и документы восстановлены.", Toast.LENGTH_LONG).show()
+                        payload.appearanceMode?.let(onAppearance)
+                        val alarmsRestored = runCatching {
+                            previousIds.forEach { ReminderScheduler.cancel(context, it) }
+                            ReminderScheduler.scheduleAll(context, dao.exportReminders())
+                            MedicationAlarm.reschedule(context, dao.exportMedicines())
+                        }.isSuccess
+                        Toast.makeText(context, if (!alarmsRestored) "Данные восстановлены. Проверьте напоминания." else if (count == null) "Данные восстановлены. Архив не изменён." else "Данные и документы восстановлены.", Toast.LENGTH_LONG).show()
                     }.onFailure { Toast.makeText(context, "Ошибка восстановления: ${it.message}", Toast.LENGTH_LONG).show() }
                     backupBusy = false
                 }
@@ -1306,7 +1313,8 @@ data class BackupPayload(
     val medicines: List<Medicine> = emptyList(),
     val reminders: List<Reminder> = emptyList(),
     val intakes: List<MedicationIntake> = emptyList(),
-    val archive: List<BackupDocument>? = null
+    val archive: List<BackupDocument>? = null,
+    val appearanceMode: String? = null
 )
 
 
