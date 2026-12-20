@@ -583,7 +583,8 @@ class MainActivity : ComponentActivity() {
                     medicationEventFailed=false
                     scope.launch {
                         try {
-                            val count=dao.confirmMedicationEvent(occurrence,chosen,java.time.ZoneId.systemDefault())
+                            val expected=event.entries.filter{it.medicineId in chosen}.associate{it.medicineId to (it.name to it.dose)}
+                            val count=dao.confirmMedicationEvent(occurrence,expected,java.time.ZoneId.systemDefault())
                             if(count>0)Toast.makeText(context,"Приём отмечен",Toast.LENGTH_SHORT).show()
                             else Toast.makeText(context,"Нет новых отметок для сохранения",Toast.LENGTH_SHORT).show()
                             MedicationAlarm.dismiss(context,occurrence)
