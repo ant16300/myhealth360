@@ -38,7 +38,10 @@ data class Reminder(
     val weekdaysMask: Int = 127,
     val enabled: Boolean = true,
     @ColumnInfo(defaultValue = "0") val monthDay: Int = 0,
-    val actionType: String? = null
+    val actionType: String? = null,
+    val medicalAt: Long? = null,
+    val medicalNotifyAt: Long? = null,
+    @ColumnInfo(defaultValue = "0") val reportOfferResolved: Boolean = false
 )
 
 
@@ -75,6 +78,7 @@ data class HealthDocument(
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveMedicine(item: Medicine): Long
     @Query("SELECT * FROM reminders ORDER BY hour, minute") fun reminders(): Flow<List<Reminder>>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveReminder(item: Reminder): Long
+    @Query("UPDATE reminders SET reportOfferResolved = 1 WHERE id = :id AND medicalAt = :eventAt") suspend fun resolveReportOffer(id: Long, eventAt: Long): Int
     @Query("DELETE FROM reminders WHERE id = :id") suspend fun deleteReminder(id: Long)
     @Query("DELETE FROM medicines WHERE id = :id") suspend fun deleteMedicine(id: Long)
     @Query("SELECT * FROM medication_intakes ORDER BY takenAt DESC") fun intakes(): Flow<List<MedicationIntake>>
@@ -132,7 +136,7 @@ data class HealthDocument(
     @Query("SELECT * FROM reminders ORDER BY hour, minute") suspend fun exportReminders(): List<Reminder>
 }
 
-@Database(entities = [Measurement::class, Medicine::class, Reminder::class, MedicationIntake::class, HealthDocument::class], version = 6, exportSchema = true)
+@Database(entities = [Measurement::class, Medicine::class, Reminder::class, MedicationIntake::class, HealthDocument::class], version = 7, exportSchema = true)
 abstract class HealthDatabase : RoomDatabase() {
     abstract fun dao(): HealthDao
     companion object {
@@ -166,6 +170,13 @@ abstract class HealthDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE medication_intakes ADD COLUMN scheduledOccurrence INTEGER")
             }
         }
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE reminders ADD COLUMN medicalAt INTEGER")
+                db.execSQL("ALTER TABLE reminders ADD COLUMN medicalNotifyAt INTEGER")
+                db.execSQL("ALTER TABLE reminders ADD COLUMN reportOfferResolved INTEGER NOT NULL DEFAULT 0")
+            }
+        }
         @Volatile private var INSTANCE: HealthDatabase? = null
         fun get(context: Context): HealthDatabase = INSTANCE ?: synchronized(this) {
             INSTANCE ?: openEncrypted(context.applicationContext).also { INSTANCE = it }
@@ -188,7 +199,7 @@ abstract class HealthDatabase : RoomDatabase() {
             try {
                 room = Room.databaseBuilder(context, HealthDatabase::class.java, name)
                     .openHelperFactory(PreservingCipherFactory(key))
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     .apply { if (fresh) setJournalMode(RoomDatabase.JournalMode.TRUNCATE) }
                     .build()
                 val opened = room.openHelper.writableDatabase
