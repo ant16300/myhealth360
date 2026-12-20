@@ -908,16 +908,16 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
     var editing by remember { mutableStateOf<Medicine?>(null) }
     var deleting by remember { mutableStateOf<Medicine?>(null) }
     val dayStart = java.util.Calendar.getInstance().apply { set(java.util.Calendar.HOUR_OF_DAY,0); set(java.util.Calendar.MINUTE,0); set(java.util.Calendar.SECOND,0); set(java.util.Calendar.MILLISECOND,0) }.timeInMillis
-    val today = intakes.filter { it.takenAt >= dayStart }
+    val today = intakes.filter { it.takenAt in dayStart..System.currentTimeMillis() }
     ScreenTitle("Препараты", "Список, схема и журнал фактического приёма")
-    Card(Modifier.fillMaxWidth().padding(bottom=8.dp), colors=CardDefaults.cardColors(containerColor=Panel), shape=RoundedCornerShape(16.dp)) { Column(Modifier.padding(14.dp)) { Text("Приём сегодня", color=Muted, fontSize=12.sp); Text("${today.size} отметок", color=Mint, fontSize=22.sp, fontWeight=FontWeight.Bold); Text("Отмечайте только фактически принятые препараты.", color=Muted, fontSize=11.sp) } }
+    Card(Modifier.fillMaxWidth().padding(bottom=8.dp), colors=CardDefaults.cardColors(containerColor=Panel), shape=RoundedCornerShape(16.dp)) { Column(Modifier.padding(14.dp)) { Text("Приём сегодня", color=Muted, fontSize=12.sp); Text("Отметок: ${today.size}", color=Mint, fontSize=22.sp, fontWeight=FontWeight.Bold); Text("Отмечайте только фактически принятые препараты.", color=Muted, fontSize=11.sp) } }
     Button(onClick = { show = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Добавить препарат") }
     LazyColumn { items(items, key = { it.id }) { item ->
         val takenToday = today.count { it.medicineId == item.id }
         Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
             Column(Modifier.padding(13.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(item.name, fontWeight = FontWeight.Bold); Text(item.dose.ifBlank { "Дозировка не указана" }, color = Mint); if (item.schedule.isNotBlank()) Text("График: ${item.schedule}", color = Muted, fontSize = 11.sp); if (item.instructions.isNotBlank()) Text(item.instructions, color = Muted, fontSize = 12.sp) }; Switch(item.active, { onToggle(item) }); IconButton(onClick = { editing = item }) { Icon(Icons.Default.Edit, "Изменить препарат") }; IconButton(onClick = { deleting = item }) { Icon(Icons.Default.Delete, "Удалить") } }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text("Сегодня: $takenToday приём(ов)", color = Muted, fontSize = 11.sp, modifier = Modifier.weight(1f)); Button(onClick = { onTake(item) }, enabled = item.active) { Icon(Icons.Default.Check, null); Spacer(Modifier.width(5.dp)); Text("Отметить приём") } }
+                Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(item.name, fontWeight = FontWeight.Bold); Text(item.dose.ifBlank { "Дозировка не указана" }, color = Mint); MedicationSchedules.decode(item.structuredSchedule)?.let { plan -> Text(plan.frequency(), color = Muted); plan.slots.forEach { slot -> Text("${slot.time} · ${slot.dose.ifBlank { "Доза не указана" }}", color = Muted) } }; if (item.schedule.isNotBlank()) Text("График: ${item.schedule}", color = Muted, fontSize = 11.sp); if (item.instructions.isNotBlank()) Text(item.instructions, color = Muted, fontSize = 12.sp) }; Switch(item.active, { onToggle(item) }); IconButton(onClick = { editing = item }) { Icon(Icons.Default.Edit, "Изменить препарат") }; IconButton(onClick = { deleting = item }) { Icon(Icons.Default.Delete, "Удалить") } }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text("Приёмов сегодня: $takenToday", color = Muted, fontSize = 11.sp, modifier = Modifier.weight(1f)); Button(onClick = { onTake(item) }, enabled = item.active) { Icon(Icons.Default.Check, null); Spacer(Modifier.width(5.dp)); Text("Отметить приём") } }
             }
         }
     } }
@@ -926,8 +926,7 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
 }
 
 @Composable private fun MedicineDialog(initial: Medicine?, onDismiss: () -> Unit, onSave: (Medicine) -> Unit) {
-    var name by remember { mutableStateOf(initial?.name.orEmpty()) }; var dose by remember { mutableStateOf(initial?.dose.orEmpty()) }; var instructions by remember { mutableStateOf(initial?.instructions.orEmpty()) }; var schedule by remember { mutableStateOf(initial?.schedule.orEmpty()) }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(if (initial == null) "Новый препарат" else "Изменить препарат") }, text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) { OutlinedTextField(name, { name = it }, label = { Text("Название") }); OutlinedTextField(dose, { dose = it }, label = { Text("Дозировка") }); OutlinedTextField(schedule, { schedule = it }, label = { Text("Время приёма, например 08:00, 20:00") }); OutlinedTextField(instructions, { instructions = it }, label = { Text("Комментарий / схема") }) } }, confirmButton = { TextButton(onClick = { if (name.isNotBlank()) onSave(Medicine(id = initial?.id ?: 0, active = initial?.active ?: true, name = name.trim(), dose = dose.trim(), instructions = instructions.trim(), schedule = schedule.trim())) }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
+    MedicationScheduleEditor(initial,onDismiss,onSave)
 }
 
 @Composable private fun RemindersScreen(items: List<Reminder>, notificationsEnabled: Boolean, onRequestNotifications: () -> Unit, onSave: (Reminder) -> Unit, onDelete: (Long) -> Unit, onToggle: (Reminder) -> Unit) {
