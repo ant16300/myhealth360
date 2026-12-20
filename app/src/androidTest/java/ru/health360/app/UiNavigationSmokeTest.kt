@@ -63,8 +63,24 @@ class UiNavigationSmokeTest {
         check(directory.isDirectory || directory.mkdirs())
         device.waitForIdle(2_000)
         val file = java.io.File(directory, "$name.png")
-        assertTrue("Screenshot failed: $name", device.takeScreenshot(file))
-        assertTrue("Empty screenshot: $name", file.length() > 0L)
+        // Some API 26 emulator images cannot capture through UiAutomator.
+        // Use the shell compositor capture as a fallback, not an invented image.
+        fun validPng(): Boolean {
+            val signature = byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)
+            return file.isFile && file.length() > 24L && file.inputStream().use {
+                val header = ByteArray(8)
+                java.io.DataInputStream(it).readFully(header)
+                header.contentEquals(signature)
+            }
+        }
+        val captured = runCatching { device.takeScreenshot(file) && validPng() }.getOrDefault(false)
+        if (!captured) {
+            file.delete()
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                instrumentation.uiAutomation.executeShellCommand("screencap -p")
+            ).use { input -> file.outputStream().use { output -> input.copyTo(output) } }
+        }
+        assertTrue("Invalid or missing screenshot: $name", validPng())
     }
     private fun openMore(label:String,expected:String) {
         tap("Ещё")
