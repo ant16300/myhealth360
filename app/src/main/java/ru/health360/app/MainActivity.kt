@@ -907,6 +907,7 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
     var show by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Medicine?>(null) }
     var deleting by remember { mutableStateOf<Medicine?>(null) }
+    var confirmingIntake by remember { mutableStateOf<Medicine?>(null) }
     val dayStart = java.util.Calendar.getInstance().apply { set(java.util.Calendar.HOUR_OF_DAY,0); set(java.util.Calendar.MINUTE,0); set(java.util.Calendar.SECOND,0); set(java.util.Calendar.MILLISECOND,0) }.timeInMillis
     val today = intakes.filter { it.takenAt in dayStart..System.currentTimeMillis() }
     ScreenTitle("Препараты", "Список, схема и журнал фактического приёма")
@@ -917,11 +918,14 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
         Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
             Column(Modifier.padding(13.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(item.name, fontWeight = FontWeight.Bold); Text(item.dose.ifBlank { "Дозировка не указана" }, color = Mint); MedicationSchedules.decode(item.structuredSchedule)?.let { plan -> Text(plan.frequency(), color = Muted); plan.slots.forEach { slot -> Text("${slot.time} · ${slot.dose.ifBlank { "Доза не указана" }}", color = Muted) } }; if (item.schedule.isNotBlank()) Text("График: ${item.schedule}", color = Muted, fontSize = 11.sp); if (item.instructions.isNotBlank()) Text(item.instructions, color = Muted, fontSize = 12.sp) }; Switch(item.active, { onToggle(item) }); IconButton(onClick = { editing = item }) { Icon(Icons.Default.Edit, "Изменить препарат") }; IconButton(onClick = { deleting = item }) { Icon(Icons.Default.Delete, "Удалить") } }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text("Приёмов сегодня: $takenToday", color = Muted, fontSize = 11.sp, modifier = Modifier.weight(1f)); Button(onClick = { onTake(item) }, enabled = item.active) { Icon(Icons.Default.Check, null); Spacer(Modifier.width(5.dp)); Text("Отметить приём") } }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text("Приёмов сегодня: $takenToday", color = Muted, fontSize = 11.sp, modifier = Modifier.weight(1f)); Button(onClick = { confirmingIntake = item }, enabled = item.active) { Icon(Icons.Default.Check, null); Spacer(Modifier.width(5.dp)); Text("Отметить приём") } }
             }
         }
     } }
     if (show || editing != null) MedicineDialog(initial = editing, onDismiss = { show = false; editing = null }, onSave = { onSave(it); show = false; editing = null })
+    confirmingIntake?.let { med ->
+        ManualIntakeDialog(med,onDismiss={confirmingIntake=null},onConfirm={ actual -> confirmingIntake=null; onTake(actual) })
+    }
     deleting?.let { row -> ConfirmDelete("Удалить препарат «${row.name}»? История приёма сохранится.", { deleting = null }) { onDelete(row.id); deleting = null } }
 }
 
