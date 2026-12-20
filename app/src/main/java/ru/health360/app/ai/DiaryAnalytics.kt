@@ -1,6 +1,7 @@
 package ru.health360.app.ai
 
 import ru.health360.app.data.Measurement
+import ru.health360.app.data.HealthValueFormat
 import java.util.Locale
 import java.time.Instant
 import java.time.ZoneId
@@ -101,19 +102,20 @@ internal class DiaryAnalytics(private val now: Long = System.currentTimeMillis()
         val units = recent.map { it.unit }.distinct()
         val latest = recent.last()
         if(units.size != 1) return "$label · ${window.label}\nЗаписи имеют разные единицы измерения. Сравнение не выполняется."
-        fun mean(rows: List<Measurement>) = fmt(rows.map { it.value1 }.average()) + if(topic==DiaryTopic.PRESSURE) "/" + fmt(rows.mapNotNull { it.value2 }.average()) else ""
+        fun display(value: Double) = if (topic == DiaryTopic.PRESSURE || topic == DiaryTopic.PULSE) HealthValueFormat.vital(value) else fmt(value)
+        fun mean(rows: List<Measurement>) = display(rows.map { it.value1 }.average()) + if(topic==DiaryTopic.PRESSURE) "/" + display(rows.mapNotNull { it.value2 }.average()) else ""
         val compatible = prior.filter { it.unit == units.single() }
         return buildString {
             append("$label · ${window.label}\nЗаписей: ").append(recent.size)
             append("\nСреднее: ").append(mean(recent)).append(" ").append(units.single())
-            append("\nПоследнее: ").append(fmt(latest.value1))
-            latest.value2?.let { append("/").append(fmt(it)) }
+            append("\nПоследнее: ").append(display(latest.value1))
+            latest.value2?.let { append("/").append(display(it)) }
             append(" ").append(latest.unit).append(" · ").append(date(latest.measuredAt))
             if(compatible.isNotEmpty()) {
                 append("\n${window.priorLabel}: ").append(mean(compatible)).append(" ").append(units.single()).append(" (").append(compatible.size).append(" записей)")
                 if(recent.size>=3 && compatible.size>=3) {
-                    append("\nРазница средних: ").append(fmt(recent.map { it.value1 }.average()-compatible.map { it.value1 }.average()))
-                    if(topic==DiaryTopic.PRESSURE) append("/").append(fmt(recent.mapNotNull { it.value2 }.average()-compatible.mapNotNull { it.value2 }.average()))
+                    append("\nРазница средних: ").append(display(recent.map { it.value1 }.average()-compatible.map { it.value1 }.average()))
+                    if(topic==DiaryTopic.PRESSURE) append("/").append(display(recent.mapNotNull { it.value2 }.average()-compatible.mapNotNull { it.value2 }.average()))
                     append(" ").append(units.single())
                 } else append("\nМало записей для сравнения.")
             } else append("\nЗа предыдущий период нет сопоставимых записей.")
