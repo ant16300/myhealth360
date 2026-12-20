@@ -55,6 +55,7 @@ import ru.health360.app.data.BackupCodec
 import ru.health360.app.updates.UpdateChecker
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import ru.health360.app.reminders.ReminderScheduler
+import ru.health360.app.reminders.ReminderRoute
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -67,8 +68,29 @@ private val Sky: Color @Composable get() = MaterialTheme.colorScheme.secondary
 private val Muted: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 
 class MainActivity : ComponentActivity() {
+    private var requestedReminderId by mutableLongStateOf(0L)
+
+    private fun readReminderIntent(intent: Intent?) {
+        if (intent?.action == ReminderRoute.OPEN_ACTION) {
+            requestedReminderId = intent.getLongExtra(ReminderRoute.EXTRA_ID, 0L).coerceAtLeast(0L)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        readReminderIntent(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putLong("pending_reminder_id", requestedReminderId)
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) readReminderIntent(intent)
+        else requestedReminderId = savedInstanceState.getLong("pending_reminder_id", 0L)
         // Discard the experimental lock settings; opening the diary never requires app authentication.
         getSharedPreferences("privacy_options", MODE_PRIVATE).edit().clear().apply()
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
@@ -99,7 +121,8 @@ class MainActivity : ComponentActivity() {
                     catch (_: Exception) { failed = true }
                 }
                 val ready = dao
-                if (ready != null) HealthApp(ready, appearance, onAppearance = { appearance = it; prefs.edit().putString("mode", it).apply() })
+                if (ready != null) HealthApp(ready, appearance, onAppearance = { appearance = it; prefs.edit().putString("mode", it).apply() },
+                    reminderRequest = requestedReminderId, onReminderConsumed = { requestedReminderId = 0L })
                 else Surface(modifier = Modifier.fillMaxSize()) {
                     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                         if (failed) {
@@ -118,8 +141,35 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@Composable private fun HealthApp(dao: HealthDao, appearance: String, onAppearance: (String) -> Unit) {
+@Composable private fun HealthApp(dao: HealthDao, appearance: String, onAppearance: (String) -> Unit,
+    reminderRequest: Long, onReminderConsumed: () -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var requestedMeasurement by rememberSaveable { mutableStateOf<String?>(null) }
+    var genericReminderId by rememberSaveable { mutableLongStateOf(0L) }
+    var requestedMeasurementId by rememberSaveable { mutableLongStateOf(0L) }
+    LaunchedEffect(reminderRequest) {
+        if (reminderRequest <= 0L) return@LaunchedEffect
+        val reminder = try { dao.reminderById(reminderRequest) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { null }
+        if (reminder != null && reminder.enabled) {
+            val action = ReminderRoute.action(reminder)
+            val measurement = ReminderRoute.measurementType(action)
+            when {
+                measurement != null -> {
+                    // A second tap on the same reminder does not discard an unfinished form.
+                    if (requestedMeasurement == null) {
+                        requestedMeasurement = measurement
+                        requestedMeasurementId = reminder.id
+                        tab = 1
+                    }
+                }
+                action == ReminderRoute.MEDICINES -> { if (requestedMeasurement == null) tab = 2 }
+                else -> { if (requestedMeasurement == null) { tab = 3; genericReminderId = reminder.id } }
+            }
+        }
+        onReminderConsumed()
+    }
     val scope = rememberCoroutineScope()
     val measurements by dao.measurements().collectAsStateWithLifecycle(emptyList())
     val medicines by dao.medicines().collectAsStateWithLifecycle(emptyList())
@@ -419,7 +469,7 @@ class MainActivity : ComponentActivity() {
             }
             when (tab) {
                 0 -> HomeScreen(measurements, medicines.count { it.active }, reminders, onOpenDiary = { tab = 1 }, onOpenMedicines = { tab = 2 }, onOpenReminders = { tab = 3 })
-                1 -> MeasurementsScreen(measurements, onAdd = { records -> scope.launch { dao.saveMeasurements(records) } }, onDelete = { item -> scope.launch { dao.deleteMeasurement(item) } })
+                1 -> MeasurementsScreen(measurements, onAdd = { records -> dao.saveMeasurements(records) }, onDelete = { item -> scope.launch { dao.deleteMeasurement(item) } })
                 2 -> MedicinesScreen(medicines, intakes, onSave = { scope.launch { dao.saveMedicine(it) } }, onDelete = { scope.launch { dao.deleteMedicine(it) } }, onToggle = { scope.launch { dao.saveMedicine(it.copy(active = !it.active)) } }, onTake = { med -> scope.launch { dao.addIntake(MedicationIntake(medicineId = med.id, medicineName = med.name, dose = med.dose)) } })
                 3 -> RemindersScreen(reminders, notificationsEnabled = notificationsEnabled, onRequestNotifications = requestNotifications, onSave = { scope.launch { dao.saveReminder(it) } }, onDelete = { id -> scope.launch { dao.deleteReminder(id); ReminderScheduler.cancel(context, id) } }, onToggle = { scope.launch { dao.saveReminder(it.copy(enabled = !it.enabled)) } })
                 4 -> AnalyticsScreen(measurements, intakes, dao, onPdf = { days -> if (!reportBusy) { reportDays = days; reportOptions = true } }, onCsv = { exportCsv.launch("health360-measurements.csv") })
@@ -458,6 +508,25 @@ class MainActivity : ComponentActivity() {
                 }, busy = backupBusy, onRemoveLegacyModel = if (legacyModelBytes != null) ({ legacyModelError = false; legacyModelOffer = true }) else null)
             }
         }
+    }
+    requestedMeasurement?.let { type ->
+        key(requestedMeasurementId) {
+            MeasurementDialog(initial = null, initialType = type,
+                onDismiss = { requestedMeasurement = null; requestedMeasurementId = 0L },
+                onSave = { records ->
+                    dao.saveMeasurements(records)
+                    requestedMeasurement = null
+                    requestedMeasurementId = 0L
+                })
+        }
+    }
+    if (genericReminderId > 0L) reminders.firstOrNull { it.id == genericReminderId }?.let { reminder ->
+        AlertDialog(
+            onDismissRequest = { genericReminderId = 0L },
+            title = { Text(reminder.title) },
+            text = { Text(reminder.details.ifBlank { "Запланированное действие" }) },
+            confirmButton = { TextButton(onClick = { genericReminderId = 0L }) { Text("Закрыть") } }
+        )
     }
     if (legacyModelOffer) legacyModelBytes?.let { bytes ->
         LegacyModelNotice(bytes, removing = legacyModelRemoving, error = legacyModelError, onRemove = {
@@ -681,11 +750,12 @@ private fun measurementValue(m: Measurement): String {
 private fun fmt(v: Double) = if (v % 1.0 == 0.0) v.toInt().toString() else String.format(Locale.getDefault(), "%.1f", v)
 private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.getDefault()).format(Date(t))
 
-@Composable private fun MeasurementsScreen(items: List<Measurement>, onAdd: (List<Measurement>) -> Unit, onDelete: (Measurement) -> Unit) {
-    var show by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<Measurement?>(null) }
+@Composable private fun MeasurementsScreen(items: List<Measurement>, onAdd: suspend (List<Measurement>) -> Unit, onDelete: (Measurement) -> Unit) {
+    var show by rememberSaveable { mutableStateOf(false) }
+    var editingId by rememberSaveable { mutableLongStateOf(0L) }
+    val editing = items.firstOrNull { it.id == editingId }
     var deleting by remember { mutableStateOf<Measurement?>(null) }
-    var filter by remember { mutableStateOf("Все") }
+    var filter by rememberSaveable { mutableStateOf("Все") }
     ScreenTitle("Дневник показателей", "Давление, пульс, вес, талия, сон, шаги, вода, тренировки и самочувствие")
     Button(onClick = { show = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Добавить измерение") }
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -701,24 +771,42 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
                     Text(measurementValue(item), fontSize = 21.sp, fontWeight = FontWeight.Bold)
                     Text(dateTime(item.measuredAt) + if (item.note.isNotBlank()) " · ${item.note}" else "", color = Muted, fontSize = 11.sp)
                 }
-                IconButton(onClick = { editing = item }) { Icon(Icons.Default.Edit, "Изменить запись") }
+                IconButton(onClick = { editingId = item.id }) { Icon(Icons.Default.Edit, "Изменить запись") }
                 IconButton(onClick = { deleting = item }) { Icon(Icons.Default.Delete, "Удалить запись", tint = Muted) }
             }
         }
     } }
-    if (show || editing != null) MeasurementDialog(initial = editing, onDismiss = { show = false; editing = null }, onSave = { onAdd(it); show = false; editing = null })
+    if (show || editing != null) key(editingId) {
+        MeasurementDialog(initial = editing, onDismiss = { show = false; editingId = 0L },
+            onSave = { onAdd(it); show = false; editingId = 0L })
+    }
     deleting?.let { row -> ConfirmDelete("Удалить запись «${row.type}»?", { deleting = null }) { onDelete(row); deleting = null } }
 }
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun MeasurementDialog(initial: Measurement?, onDismiss: () -> Unit, onSave: (List<Measurement>) -> Unit) {
-    var invalid by remember { mutableStateOf(false) }
-    var type by remember { mutableStateOf(initial?.type ?: "Давление") }; var a by remember { mutableStateOf(initial?.value1?.toString().orEmpty()) }; var b by remember { mutableStateOf(initial?.value2?.toString().orEmpty()) }; var pulse by remember { mutableStateOf("") }; var note by remember { mutableStateOf(initial?.note.orEmpty()) }
+@Composable private fun MeasurementDialog(initial: Measurement?, initialType: String = "Давление", onDismiss: () -> Unit, onSave: suspend (List<Measurement>) -> Unit) {
+    var invalid by rememberSaveable { mutableStateOf(false) }
+    var type by rememberSaveable { mutableStateOf(initial?.type ?: initialType) }
+    var a by rememberSaveable { mutableStateOf(initial?.value1?.toString().orEmpty()) }
+    var b by rememberSaveable { mutableStateOf(initial?.value2?.toString().orEmpty()) }
+    var pulse by rememberSaveable { mutableStateOf("") }
+    var note by rememberSaveable { mutableStateOf(initial?.note.orEmpty()) }
+    var noteExpanded by rememberSaveable { mutableStateOf(note.isNotBlank()) }
+    var saving by remember { mutableStateOf(false) }
+    var saveFailed by remember { mutableStateOf(false) }
+    var discardRequested by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
-    var timestamp by remember { mutableLongStateOf(initial?.measuredAt ?: System.currentTimeMillis()) }
+    var timestamp by rememberSaveable { mutableLongStateOf(initial?.measuredAt ?: System.currentTimeMillis()) }
+    fun requestDismiss() {
+        if (!saving) {
+            if (a.isNotBlank() || b.isNotBlank() || pulse.isNotBlank() || note.isNotBlank()) discardRequested = true
+            else onDismiss()
+        }
+    }
     val unit = when (type) { "Вес" -> "кг"; "Талия" -> "см"; "Пульс" -> "уд/мин"; "Температура" -> "°C"; "Глюкоза" -> "ммоль/л"; "Сон" -> "ч"; "Шаги" -> "шагов"; "Вода" -> "мл"; "Тренировка" -> "мин"; "Самочувствие", "Настроение" -> "балл/5"; else -> "мм рт. ст." }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(if (initial == null) "Новое измерение" else "Изменить измерение") }, text = {
+    AlertDialog(onDismissRequest = ::requestDismiss, title = { Text(if (initial == null) "Новое измерение" else "Изменить измерение") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            TextButton(onClick = {
+            TextButton(enabled = !saving, onClick = {
                 val cal = java.util.Calendar.getInstance().apply { timeInMillis = timestamp }
                 android.app.DatePickerDialog(context, { _, y, month, day ->
                     cal.set(y, month, day)
@@ -730,19 +818,32 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
                 }, cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH), cal.get(java.util.Calendar.DAY_OF_MONTH)).apply { datePicker.maxDate = System.currentTimeMillis() }.show()
             }) { Icon(Icons.Default.CalendarToday, null); Spacer(Modifier.width(6.dp)); Text(dateTime(timestamp)) }
             var expanded by remember { mutableStateOf(false) }
-            ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { if (initial == null) expanded = it }) {
+            ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { if (initial == null && !saving) expanded = it }) {
                 OutlinedTextField(type, {}, readOnly = true, label = { Text("Показатель") }, modifier = Modifier.menuAnchor().fillMaxWidth())
                 ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { listOf("Давление", "Пульс", "Вес", "Талия", "Температура", "Глюкоза", "Сон", "Шаги", "Вода", "Тренировка", "Самочувствие", "Настроение").forEach { DropdownMenuItem(text = { Text(it) }, onClick = { type = it; expanded = false }) } }
             }
-            OutlinedTextField(a, { a = it }, label = { Text(if (type == "Давление") "Верхнее" else "Значение") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+            OutlinedTextField(a, { a = it }, enabled = !saving, modifier = Modifier.fillMaxWidth(),
+                textStyle = MaterialTheme.typography.headlineSmall,
+                label = { Text(if (type == "Давление") "Верхнее давление" else "Значение") },
+                keyboardOptions = KeyboardOptions(keyboardType = if (type in listOf("Давление", "Пульс")) KeyboardType.Number else KeyboardType.Decimal), singleLine = true)
             if (type == "Давление") {
-                OutlinedTextField(b, { b = it }, label = { Text("Нижнее давление") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
-                if (initial == null) OutlinedTextField(pulse, { pulse = it }, label = { Text("Пульс, уд/мин (необязательно)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                OutlinedTextField(b, { b = it }, enabled = !saving, modifier = Modifier.fillMaxWidth(),
+                    textStyle = MaterialTheme.typography.headlineSmall, label = { Text("Нижнее давление") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                if (initial == null) OutlinedTextField(pulse, { pulse = it }, enabled = !saving, modifier = Modifier.fillMaxWidth(),
+                    textStyle = MaterialTheme.typography.headlineSmall, label = { Text("Пульс, уд/мин (необязательно)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
             }
-            OutlinedTextField(note, { note = it }, label = { Text("Заметка (необязательно)") }, singleLine = true)
-            if (invalid) Text("Проверьте числа, верхнее и нижнее давление и пульс.", color = MaterialTheme.colorScheme.error)
+            TextButton(enabled = !saving, onClick = { noteExpanded = !noteExpanded }) {
+                Text(if (noteExpanded) "Свернуть примечание" else "Добавить примечание")
+            }
+            if (noteExpanded) OutlinedTextField(note, { note = it }, enabled = !saving, modifier = Modifier.fillMaxWidth(),
+                label = { Text("Примечание (необязательно)") })
+            if (invalid) Text("Проверьте введённые значения и дату измерения.", color = MaterialTheme.colorScheme.error)
+            if (saveFailed) Text("Не удалось сохранить измерение. Введённые данные остались в форме.", color = MaterialTheme.colorScheme.error)
+            if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
-    }, confirmButton = { TextButton(onClick = {
+    }, confirmButton = { TextButton(enabled = !saving, onClick = {
         val av = a.replace(',', '.').toDoubleOrNull()
         val bv = if (type == "Давление") b.replace(',', '.').toDoubleOrNull() else null
         val pv = if (type == "Давление" && pulse.isNotBlank()) pulse.replace(',', '.').toDoubleOrNull() else null
@@ -750,9 +851,25 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
             if (timestamp > System.currentTimeMillis()) { invalid = true; return@TextButton }
             val records = mutableListOf(Measurement(id = initial?.id ?: 0, type = type, value1 = av, value2 = bv, unit = initial?.unit ?: unit, note = note, measuredAt = timestamp))
             if (type == "Давление" && pv != null) records += Measurement(type = "Пульс", value1 = pv, unit = "уд/мин", note = "Записан вместе с давлением", measuredAt = timestamp)
-            onSave(records)
+            if (saving) return@TextButton
+            saving = true
+            invalid = false
+            saveFailed = false
+            scope.launch {
+                try { onSave(records) }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { saveFailed = true }
+                finally { saving = false }
+            }
         } else { invalid = true }
-    }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
+    }) { Text("Сохранить") } }, dismissButton = { TextButton(enabled = !saving, onClick = ::requestDismiss) { Text("Отмена") } })
+    if (discardRequested) AlertDialog(
+        onDismissRequest = { discardRequested = false },
+        title = { Text("Отменить ввод?") },
+        text = { Text("Несохранённые изменения будут потеряны.") },
+        confirmButton = { TextButton(onClick = { discardRequested = false; onDismiss() }) { Text("Не сохранять") } },
+        dismissButton = { TextButton(onClick = { discardRequested = false }) { Text("Продолжить ввод") } }
+    )
 }
 
 @Composable private fun MedicinesScreen(items: List<Medicine>, intakes: List<MedicationIntake>, onSave: (Medicine) -> Unit, onDelete: (Long) -> Unit, onToggle: (Medicine) -> Unit, onTake: (Medicine) -> Unit) {
@@ -805,6 +922,7 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
     var mask by remember { mutableIntStateOf(initial?.weekdaysMask ?: 127) }
     var monthly by remember { mutableStateOf((initial?.monthDay ?: 0) > 0) }
     var day by remember { mutableStateOf(initial?.monthDay?.takeIf { it > 0 }?.toString() ?: "1") }
+    var actionType by rememberSaveable { mutableStateOf(initial?.let(ReminderRoute::action) ?: ReminderRoute.OTHER) }
     val h = hour.toIntOrNull()
     val min = minute.toIntOrNull()
     val date = day.toIntOrNull()
@@ -814,6 +932,13 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             OutlinedTextField(title, { title = it.take(160) }, label = { Text("Название") }, singleLine = true)
             OutlinedTextField(details, { details = it.take(500) }, label = { Text("Описание") }, singleLine = true)
+            Text("Действие при нажатии на уведомление")
+            ReminderRoute.choices.forEach { (value, label) ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = actionType == value, onClick = { actionType = value })
+                    Text(label)
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(hour, { hour = it.take(2).filter(Char::isDigit) }, label = { Text("Часы") }, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), isError = h == null || h !in 0..23)
                 OutlinedTextField(minute, { minute = it.take(2).filter(Char::isDigit) }, label = { Text("Минуты") }, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), isError = min == null || min !in 0..59)
@@ -836,7 +961,7 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
             Text("Android может доставлять уведомления с задержкой из-за энергосбережения.", color = Muted, fontSize = 12.sp)
         }
     }, confirmButton = { TextButton(enabled = valid, onClick = {
-        onSave(Reminder(id = initial?.id ?: 0, enabled = initial?.enabled ?: true, title = title.trim(), details = details.trim(), hour = requireNotNull(h), minute = requireNotNull(min), weekdaysMask = if (monthly) 127 else mask, monthDay = if (monthly) requireNotNull(date) else 0))
+        onSave(Reminder(id = initial?.id ?: 0, enabled = initial?.enabled ?: true, title = title.trim(), details = details.trim(), hour = requireNotNull(h), minute = requireNotNull(min), weekdaysMask = if (monthly) 127 else mask, monthDay = if (monthly) requireNotNull(date) else 0, actionType = actionType))
     }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
 }
 
