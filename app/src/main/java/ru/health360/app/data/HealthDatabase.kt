@@ -24,7 +24,8 @@ data class Medicine(
     val dose: String = "",
     val instructions: String = "",
     val active: Boolean = true,
-    @ColumnInfo(defaultValue = "''") val schedule: String = ""
+    @ColumnInfo(defaultValue = "''") val schedule: String = "",
+    val structuredSchedule: String? = null
 )
 
 @Entity(tableName = "reminders")
@@ -117,7 +118,7 @@ data class HealthDocument(
     @Query("SELECT * FROM reminders ORDER BY hour, minute") suspend fun exportReminders(): List<Reminder>
 }
 
-@Database(entities = [Measurement::class, Medicine::class, Reminder::class, MedicationIntake::class, HealthDocument::class], version = 4, exportSchema = true)
+@Database(entities = [Measurement::class, Medicine::class, Reminder::class, MedicationIntake::class, HealthDocument::class], version = 5, exportSchema = true)
 abstract class HealthDatabase : RoomDatabase() {
     abstract fun dao(): HealthDao
     companion object {
@@ -139,6 +140,11 @@ abstract class HealthDatabase : RoomDatabase() {
         private val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE reminders ADD COLUMN actionType TEXT")
+            }
+        }
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE medicines ADD COLUMN structuredSchedule TEXT")
             }
         }
         @Volatile private var INSTANCE: HealthDatabase? = null
@@ -163,7 +169,7 @@ abstract class HealthDatabase : RoomDatabase() {
             try {
                 room = Room.databaseBuilder(context, HealthDatabase::class.java, name)
                     .openHelperFactory(PreservingCipherFactory(key))
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .apply { if (fresh) setJournalMode(RoomDatabase.JournalMode.TRUNCATE) }
                     .build()
                 val opened = room.openHelper.writableDatabase
