@@ -593,8 +593,35 @@ class MainActivity : ComponentActivity() {
         if (id > 0L && dao.reminderById(id) == null && genericReminderId == id) { genericReminderId = 0L; activeReminderOccurrence = 0L }
     }
     if (genericReminderId > 0L) reminders.firstOrNull { it.id == genericReminderId }?.let { reminder ->
+        val occurrence = activeReminderOccurrence
+        var eventBusy by remember(reminder.id, occurrence) { mutableStateOf(false) }
+        fun isStillOpen() = genericReminderId == reminder.id && activeReminderOccurrence == occurrence
+        fun closeEvent() {
+            if (isStillOpen()) { genericReminderId = 0L; activeReminderOccurrence = 0L }
+        }
+        fun resolveOffer(openReport: Boolean) {
+            if (eventBusy || !isStillOpen()) return
+            eventBusy = true
+            scope.launch {
+                try {
+                    val updated = dao.resolveReportOffer(reminder.id, requireNotNull(reminder.medicalAt))
+                    if (updated == 1 && isStillOpen()) {
+                        closeEvent()
+                        if (openReport) {
+                            reportDays = 30
+                            reportFormat = "PDF"
+                            reportOptions = true
+                        }
+                    } else if (isStillOpen()) {
+                        Toast.makeText(context, "Событие больше не действует", Toast.LENGTH_SHORT).show()
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { Toast.makeText(context, "Не удалось сохранить выбор", Toast.LENGTH_SHORT).show() }
+                finally { eventBusy = false }
+            }
+        }
         AlertDialog(
-            onDismissRequest = { genericReminderId = 0L; activeReminderOccurrence = 0L },
+            onDismissRequest = { if (!eventBusy) closeEvent() },
             title = { Text(reminder.title) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -602,41 +629,34 @@ class MainActivity : ComponentActivity() {
                     Text(reminder.details.ifBlank { "Запланированное действие" })
                     if (MedicalEvents.offerReport(reminder,System.currentTimeMillis(),java.time.ZoneId.systemDefault())) {
                         Text("Можно подготовить актуальный отчёт для врача.")
-                        Button(onClick={
-                            scope.launch {
-                                dao.resolveReportOffer(reminder.id,requireNotNull(reminder.medicalAt))
-                                genericReminderId=0L
-                                reportDays=30
-                                reportFormat="PDF"
-                                reportOptions=true
-                            }
-                        },modifier=Modifier.fillMaxWidth()){Text("Подготовить отчёт")}
-                        TextButton(onClick={
-                            scope.launch { dao.resolveReportOffer(reminder.id,requireNotNull(reminder.medicalAt));genericReminderId=0L }
-                        }){Text("Не предлагать снова")}
+                        Button(onClick = { resolveOffer(true) }, enabled = !eventBusy,
+                            modifier = Modifier.fillMaxWidth()) { Text("Подготовить отчёт") }
+                        TextButton(onClick = { resolveOffer(false) }, enabled = !eventBusy) { Text("Не предлагать снова") }
                     }
                 }
             },
             confirmButton = {
                 if (activeReminderOccurrence > 0L && ReminderRoute.action(reminder) == ReminderRoute.OTHER) {
-                    TextButton(onClick = {
-                        val occurrence = activeReminderOccurrence
-                        scope.launch {
-                            try {
-                                if (dao.markReminderOccurrence(reminder.id, occurrence, "completed", java.time.ZonedDateTime.now())) {
-                                    ReminderScheduler.dismissOccurrence(context, reminder.id, occurrence)
-                                    genericReminderId = 0L
-                                    activeReminderOccurrence = 0L
-                                } else Toast.makeText(context, "Напоминание больше не действует", Toast.LENGTH_SHORT).show()
-                            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                            catch (_: Exception) { Toast.makeText(context, "Не удалось сохранить отметку", Toast.LENGTH_SHORT).show() }
+                    TextButton(enabled = !eventBusy, onClick = {
+                        if (!eventBusy && isStillOpen()) {
+                            eventBusy = true
+                            scope.launch {
+                                try {
+                                    if (dao.markReminderOccurrence(reminder.id, occurrence, "completed", java.time.ZonedDateTime.now())) {
+                                        runCatching { ReminderScheduler.dismissOccurrence(context, reminder.id, occurrence) }
+                                        closeEvent()
+                                    } else Toast.makeText(context, "Напоминание больше не действует", Toast.LENGTH_SHORT).show()
+                                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                                catch (_: Exception) { Toast.makeText(context, "Не удалось сохранить отметку", Toast.LENGTH_SHORT).show() }
+                                finally { eventBusy = false }
+                            }
                         }
                     }) { Text("Выполнено") }
-                } else TextButton(onClick = { genericReminderId = 0L; activeReminderOccurrence = 0L }) { Text("Закрыть") }
+                } else TextButton(enabled = !eventBusy, onClick = { closeEvent() }) { Text("Закрыть") }
             },
             dismissButton = {
                 if (activeReminderOccurrence > 0L && ReminderRoute.action(reminder) == ReminderRoute.OTHER)
-                    TextButton(onClick = { genericReminderId = 0L; activeReminderOccurrence = 0L }) { Text("Закрыть") }
+                    TextButton(enabled = !eventBusy, onClick = { closeEvent() }) { Text("Закрыть") }
             }
         )
     }
