@@ -4,10 +4,13 @@ on:
   push:
     branches: [prep/health-2.1.0]
     paths:
-      - '.github/workflows/verify-signature-21.yml'
-      - '.github/workflows/build.yml'
-      - 'app/build.gradle.kts'
-      - 'ci/check-signed-21.sh'
+      - 'app/**'
+      - 'ci/**'
+      - 'gradle/**'
+      - '*.gradle*'
+      - 'gradle.properties'
+      - 'gradlew*'
+      - '.github/workflows/**'
 permissions:
   contents: read
 jobs:
