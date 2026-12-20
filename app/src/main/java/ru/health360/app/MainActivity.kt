@@ -157,8 +157,13 @@ class MainActivity : ComponentActivity() {
     var requestedMeasurement by rememberSaveable { mutableStateOf<String?>(null) }
     var genericReminderId by rememberSaveable { mutableLongStateOf(0L) }
     var requestedMeasurementId by rememberSaveable { mutableLongStateOf(0L) }
-    LaunchedEffect(reminderRequest) {
+    LaunchedEffect(reminderRequest, requestedMeasurement, genericReminderId) {
         if (reminderRequest <= 0L) return@LaunchedEffect
+        // Keep a different incoming event pending until the current dialog is closed.
+        if (requestedMeasurement != null || genericReminderId > 0L) {
+            if (reminderRequest == requestedMeasurementId || reminderRequest == genericReminderId) onReminderConsumed()
+            return@LaunchedEffect
+        }
         val reminder = try { dao.reminderById(reminderRequest) }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { null }
@@ -430,7 +435,7 @@ class MainActivity : ComponentActivity() {
                 NavigationBarItem(
                     selected = tab == 1,
                     onClick = { tab = 1; moreMenuExpanded = false },
-                    icon = { Icon(Icons.Default.Favorite, contentDescription = "Дневник") },
+                    icon = { Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_diary_heart_pulse), contentDescription = "Дневник") },
                     label = { Text("Дневник", maxLines = 2, softWrap = true, fontSize = 11.sp) }
                 )
                 NavigationBarItem(
@@ -1194,7 +1199,7 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
                 Text(dateTime(start), color = Muted, fontSize = 10.sp)
                 Text(dateTime(end), color = Muted, fontSize = 10.sp)
             }
-            Text(russianQuantity(R.plurals.last_measurements, sorted.size) + " за выбранный период, мм рт. ст.", color = Muted, fontSize = 11.sp)
+            Text("За выбранный период: " + russianQuantity(R.plurals.measurements, sorted.size) + ", мм рт. ст.", color = Muted, fontSize = 11.sp)
         }
     }
 }
