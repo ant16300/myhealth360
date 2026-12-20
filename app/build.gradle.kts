@@ -23,14 +23,10 @@ android {
         versionName = "2.1.0-alpha01"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
-    ndkVersion = "28.1.13356709"
+    // The remaining native libraries are supplied by OCR, SQLCipher and AndroidX AARs.
+    // Keep only the approved 64-bit architectures.
     defaultConfig {
-        externalNativeBuild {
-            cmake { abiFilters.addAll(listOf("arm64-v8a", "x86_64")) }
-        }
-    }
-    externalNativeBuild {
-        cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" }
+        ndk { abiFilters.addAll(listOf("arm64-v8a", "x86_64")) }
     }
     buildFeatures { compose = true }
 
