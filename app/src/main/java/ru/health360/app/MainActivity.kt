@@ -886,13 +886,13 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
         Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.fillMaxWidth().padding(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(if (doc.mimeType == "application/pdf") Icons.Default.PictureAsPdf else Icons.Default.Image, null, tint = Mint)
+                    Icon(when (doc.mimeType) { "application/pdf" -> Icons.Default.PictureAsPdf; DocumentStore.manualLabMime -> Icons.Default.Description; else -> Icons.Default.Image }, null, tint = Mint)
                     Column(Modifier.weight(1f).padding(start = 10.dp)) {
                         Text(doc.title, fontWeight = FontWeight.SemiBold)
                         Text(dateTime(doc.addedAt), color = Muted, fontSize = 11.sp)
-                        Text(if (owned) "Копия в архиве" else "Ссылка на исходный файл", color = Muted, fontSize = 11.sp)
+                        Text(if (doc.mimeType == DocumentStore.manualLabMime) "Введено вручную" else if (owned) "Копия в архиве" else "Ссылка на исходный файл", color = Muted, fontSize = 11.sp)
                     }
-                    IconButton(onClick = { onOpen(doc) }) { Icon(Icons.Default.OpenInNew, "Открыть документ") }
+                    IconButton(onClick = { if (doc.mimeType == DocumentStore.manualLabMime) details = doc else onOpen(doc) }) { Icon(Icons.Default.OpenInNew, "Открыть документ") }
                     IconButton(enabled = !busy, onClick = { deleting = doc }) { Icon(Icons.Default.Delete, "Удалить документ") }
                 }
                 if (doc.note.isNotBlank()) TextButton(onClick = { details = doc }) { Text("Посмотреть текст и заметки") }
