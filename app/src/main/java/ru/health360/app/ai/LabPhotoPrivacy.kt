@@ -60,10 +60,11 @@ internal object LabPhotoPrivacy {
             }
             fun percentile(f:Double):Int {
                 var count=0
-                val target=(pixels.size*f).toInt()
+                val target=(pixels.size*f).toInt().coerceAtLeast(1)
                 return histogram.indices.firstOrNull{count+=histogram[it];count>=target}?:255
             }
-            val contrast=percentile(.95)-percentile(.05)
+            // Sparse but legible laboratory tables may contain very little dark ink.
+            val contrast=percentile(.99)-percentile(.01)
             val mean=gray.average()
             val veryDark=mean<38
             val nearlyBlank=contrast<12
