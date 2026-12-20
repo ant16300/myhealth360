@@ -60,12 +60,12 @@ class ReminderReceiver : BroadcastReceiver() {
                     val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                     manager.createNotificationChannel(NotificationChannel("health360_reminders", "Напоминания", NotificationManager.IMPORTANCE_DEFAULT))
                     val publicVersion = NotificationCompat.Builder(context, "health360_reminders")
-                        .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("Моё здоровье")
+                        .setSmallIcon(ru.health360.app.R.drawable.ic_notification_health).setContentTitle("Моё здоровье")
                         .setContentText("Напоминание").build()
                     val open = PendingIntent.getActivity(context, 0,
                         Intent(context, ru.health360.app.MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
                     val notification = NotificationCompat.Builder(context, "health360_reminders")
-                        .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(reminder.title)
+                        .setSmallIcon(ru.health360.app.R.drawable.ic_notification_health).setContentTitle(reminder.title)
                         .setContentText(reminder.details.ifBlank { "Пора выполнить запланированное действие" })
                         .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(publicVersion)
                         .setContentIntent(open).setAutoCancel(true).build()
