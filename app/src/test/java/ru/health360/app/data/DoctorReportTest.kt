@@ -40,4 +40,15 @@ class DoctorReportTest {
         assertFalse(report.contains(ReportMeasurements.linkedPulseNote))
         assertEquals(3,ReportMeasurements.events(listOf(bp,bp.copy(value1=130.0),linked)).size)
     }
+
+    @Test fun onlySpecificVitalNumbersAreEmphasized() {
+        val now = Instant.parse("2026-12-10T12:00:00Z").toEpochMilli()
+        val bp = Measurement(type="Давление",value1=145.0,value2=78.0,unit="мм рт. ст.",measuredAt=now,note="145/78")
+        val pulse = Measurement(type="Пульс",value1=105.0,unit="уд/мин",measuredAt=now,note=ReportMeasurements.linkedPulseNote)
+        val rows = DoctorReport.build(BackupPayload(measurements=listOf(bp,pulse)),7,now,false,ZoneId.of("UTC"))
+        val emphasized = rows.flatMap { line -> line.emphasized.map { line.text.substring(it.first,it.last+1) } }
+        assertEquals(listOf("145","105"),emphasized)
+        val normal = DoctorReport.build(BackupPayload(measurements=listOf(bp.copy(value1=128.0),pulse.copy(value1=72.0))),7,now,false,ZoneId.of("UTC"))
+        assertTrue(normal.all { it.emphasized.isEmpty() })
+    }
 }
