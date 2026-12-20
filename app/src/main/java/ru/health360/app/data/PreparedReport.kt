@@ -1,0 +1,138 @@
+package ru.health360.app.data
+
+import android.content.Context
+import android.content.Intent
+import android.content.ClipData
+import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
+import android.print.PageRange
+import android.print.PrintAttributes
+import android.print.PrintDocumentAdapter
+import android.print.PrintDocumentInfo
+import android.print.PrintManager
+import androidx.core.content.FileProvider
+import ru.health360.app.BackupPayload
+import java.io.File
+import java.io.FileOutputStream
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.UUID
+
+internal enum class ReportFormat(val label:String,val extension:String,val mime:String) {
+    PDF("PDF","pdf","application/pdf"),
+    XLSX("Excel","xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+    CSV("CSV","csv","text/csv")
+}
+
+internal data class PreparedReport(
+    val file: File,
+    val format: ReportFormat,
+    val period: String,
+    val events: Int,
+    val pages: Int?
+) {
+    val name: String get() = file.name
+    fun uri(context: Context) = FileProvider.getUriForFile(context,context.packageName+".reports",file)
+    fun share(context: Context) {
+        val uri = uri(context)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = format.mime
+            putExtra(Intent.EXTRA_STREAM,uri)
+            clipData = ClipData.newRawUri("Медицинский отчёт",uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent,"Отправить отчёт"))
+    }
+    fun openExternal(context: Context) {
+        val uri = uri(context)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri,format.mime)
+            clipData = ClipData.newRawUri("Медицинский отчёт",uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(intent)
+    }
+    fun print(context: Context) {
+        require(format==ReportFormat.PDF)
+        val manager=context.getSystemService(Context.PRINT_SERVICE) as PrintManager
+        manager.print("Моё здоровье — отчёт",ReportPrintAdapter(this),
+            PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build())
+    }
+}
+
+internal object ReportPreparation {
+    private const val lifetime = 48 * 60 * 60 * 1000L
+    fun prune(context: Context, now: Long = System.currentTimeMillis()) {
+        val directory = File(context.cacheDir,"reports")
+        directory.listFiles()?.filter { it.isDirectory && now-it.lastModified()>lifetime }?.forEach { it.deleteRecursively() }
+    }
+    fun create(context: Context,payload: BackupPayload,days:Int,now:Long,includeMeds:Boolean,format:ReportFormat,zone:ZoneId):PreparedReport {
+        require(days in setOf(0,7,14,30,90,365))
+        prune(context,now)
+        val date=Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        val start=if(days==0)0L else date.minusDays(days.toLong()-1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val rows=payload.measurements.filter { it.measuredAt in start..now }.sortedBy { it.measuredAt }
+        val period=if(days==0) "Вся история по ${date.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))}" else
+            "${date.minusDays(days.toLong()-1).format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))} — ${date.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))}"
+        val directory=File(File(context.cacheDir,"reports"),UUID.randomUUID().toString())
+        check(directory.mkdirs()) { "Не удалось создать временную папку" }
+        val file=File(directory,"moe-zdorovie-$date-${if(days==0)"all" else days}.${format.extension}")
+        try {
+            var pages:Int?=null
+            file.outputStream().use { out ->
+                when(format) {
+                    ReportFormat.PDF -> pages=CompactDoctorPdf.write(context,payload,days,now,includeMeds,zone,out)
+                    ReportFormat.XLSX -> XlsxReport.write(payload,days,now,includeMeds,zone,out)
+                    ReportFormat.CSV -> {
+                        out.write(byteArrayOf(0xEF.toByte(),0xBB.toByte(),0xBF.toByte()))
+                        out.writer(Charsets.UTF_8).apply {
+                            append("Дата и время;Показатель;Значение 1;Значение 2;Единица;Заметка\r\n")
+                            rows.forEach { row ->
+                                val fields=listOf(Instant.ofEpochMilli(row.measuredAt).atZone(zone).format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")),
+                                    row.type,row.value1.toString().replace('.',','),row.value2?.toString()?.replace('.',',').orEmpty(),row.unit,row.note)
+                                append(fields.mapIndexed { i,field -> CsvFields.escape(field,spreadsheetSafe=i !in 2..3) }.joinToString(";")).append("\r\n")
+                            }
+                            flush()
+                        }
+                    }
+                }
+            }
+            check(file.length()>0L)
+            directory.setLastModified(System.currentTimeMillis())
+            return PreparedReport(file,format,period,ReportMeasurements.events(rows).size,pages)
+        } catch(e:Throwable) { directory.deleteRecursively(); throw e }
+    }
+}
+
+/** Deliver the original PDF to Android's spooler, preserving pagination and formatting. */
+private class ReportPrintAdapter(private val report:PreparedReport):PrintDocumentAdapter() {
+    override fun onLayout(oldAttributes:PrintAttributes?,newAttributes:PrintAttributes?,cancellationSignal:CancellationSignal,
+        callback:LayoutResultCallback,extras:android.os.Bundle?) {
+        if(cancellationSignal.isCanceled) { callback.onLayoutCancelled(); return }
+        if(!report.file.isFile) { callback.onLayoutFailed("Отчёт недоступен"); return }
+        callback.onLayoutFinished(PrintDocumentInfo.Builder(report.name).setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
+            .setPageCount(report.pages ?: PrintDocumentInfo.PAGE_COUNT_UNKNOWN).build(),oldAttributes!=newAttributes)
+    }
+    override fun onWrite(pages:Array<out PageRange>,destination:ParcelFileDescriptor,cancellationSignal:CancellationSignal,callback:WriteResultCallback) {
+        // The spooler receives the complete original PDF, and handles the selected print range.
+        Thread {
+            try {
+                ParcelFileDescriptor.AutoCloseOutputStream(destination).use { out ->
+                    report.file.inputStream().use { input ->
+                        val buffer=ByteArray(65536)
+                        while(!cancellationSignal.isCanceled) {
+                            val n=input.read(buffer)
+                            if(n<0)break
+                            out.write(buffer,0,n)
+                        }
+                    }
+                }
+                if(cancellationSignal.isCanceled)callback.onWriteCancelled()
+                else callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+            } catch(_:Exception) {
+                if(cancellationSignal.isCanceled)callback.onWriteCancelled() else callback.onWriteFailed("Не удалось передать PDF для печати")
+            }
+        }.start()
+    }
+}
