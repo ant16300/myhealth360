@@ -76,7 +76,16 @@ adb logcat -d -s MultiYearDiaryTest:I '*:S'
 
 # Verify report preparation, privacy and URI isolation.
 adb shell am instrument -w -e class ru.health360.app.PreparedReportTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/prepared-report.log"
-grep -F 'OK (1 test)' "$root/prepared-report.log"
+grep -F 'OK (2 tests)' "$root/prepared-report.log"
+# Copy only the explicitly generated synthetic examples; never query the user diary.
+mkdir -p report-review
+for name in compact multipage empty; do
+    for ext in pdf xlsx csv; do
+        adb exec-out run-as "$package" cat "cache/synthetic-report-review/$name.$ext" > "report-review/$name.$ext"
+        test -s "report-review/$name.$ext"
+    done
+done
+adb shell run-as "$package" rm -r cache/synthetic-report-review
 
 # Verify atomic reminder completion and distinct skip status.
 adb shell am instrument -w -e class ru.health360.app.ReminderCompletionTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/reminder-completion.log"

@@ -13,6 +13,63 @@ import java.util.zip.ZipInputStream
 
 @RunWith(AndroidJUnit4::class)
 class PreparedReportTest {
+    /** Export only fixed synthetic examples for independent visual review of actual app output. */
+    @Test fun generateReportReviewFixtures() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val now = Instant.parse("2026-12-10T20:00:00Z").toEpochMilli()
+        val zone = ZoneId.of("UTC")
+        val rows = (0 until 150).flatMap { i ->
+            val t = now - i * 43_200_000L
+            val (sys, dia, pulse) = when (i % 6) {
+                0 -> Triple(135.0, 79.0, 72.0)
+                1 -> Triple(127.0, 85.0, 74.0)
+                2 -> Triple(123.0, 76.0, 101.0)
+                3 -> Triple(89.0, 59.0, 59.0)
+                4 -> Triple(90.0, 60.0, 100.0)
+                else -> Triple(128.0, 78.0, 68.0)
+            }
+            listOf(
+                Measurement(type = "Давление", value1 = sys, value2 = dia, unit = "мм рт. ст.", measuredAt = t),
+                Measurement(type = "Пульс", value1 = pulse, unit = "уд/мин", note = ReportMeasurements.linkedPulseNote, measuredAt = t)
+            )
+        }
+        val medicines = listOf(
+            Medicine(name = "Тестовый препарат А", dose = "5 мг", schedule = "08:00, ежедневно"),
+            Medicine(name = "Тестовый препарат Б", dose = "10 мг", schedule = "20:00, ежедневно"),
+            Medicine(name = "Тестовый препарат с длинным названием для проверки переноса", dose = "2,5 мг", schedule = "Ежедневно"),
+            Medicine(name = "Исключённый препарат", active = false)
+        )
+        val fixtures = listOf(
+            Triple("compact", BackupPayload(measurements = rows.take(8), medicines = medicines), 4),
+            Triple("multipage", BackupPayload(measurements = rows, medicines = medicines), 150),
+            Triple("empty", BackupPayload(), 0)
+        )
+        val target = File(ctx.cacheDir, "synthetic-report-review")
+        check(!target.exists() || target.deleteRecursively())
+        check(target.mkdirs())
+        try {
+            for ((name, payload, expectedEvents) in fixtures) {
+                for (format in ReportFormat.entries) {
+                    val report = ReportPreparation.create(ctx, payload, 0, now, true, format, zone)
+                    try {
+                        assertEquals(expectedEvents, report.events)
+                        assertTrue(report.file.length() > 0L)
+                        if (format == ReportFormat.PDF) {
+                            if (name == "multipage") assertTrue(requireNotNull(report.pages) > 1)
+                            else assertEquals(1, report.pages)
+                        }
+                        report.file.copyTo(File(target, "$name.${format.extension}"), overwrite = false)
+                    } finally {
+                        report.file.parentFile?.deleteRecursively()
+                    }
+                }
+            }
+        } catch (failure: Throwable) {
+            target.deleteRecursively()
+            throw failure
+        }
+    }
+
     @Test fun allFormatsArePrivateAndExcludeUnselectedData() {
         val ctx=InstrumentationRegistry.getInstrumentation().targetContext
         val now=Instant.parse("2026-12-10T12:00:00Z").toEpochMilli()

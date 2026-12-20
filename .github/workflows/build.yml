@@ -199,6 +199,11 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: bash ci/check-clean-install.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-report-review
+          path: report-review/
+          if-no-files-found: error
   upgrade:
     if: github.event_name == 'workflow_dispatch' && inputs.legacy_upgrade == true
     runs-on: ubuntu-latest
