@@ -15,6 +15,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
@@ -30,7 +32,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -55,12 +59,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val Bg = Color(0xFF091316)
-private val Panel = Color(0xFF142327)
-private val PanelRaised = Color(0xFF1B3034)
-private val Mint = Color(0xFF76E4CF)
-private val Sky = Color(0xFF8CBFFF)
-private val Muted = Color(0xFFA0B6B8)
+private val Bg: Color @Composable get() = MaterialTheme.colorScheme.background
+private val Panel: Color @Composable get() = MaterialTheme.colorScheme.surface
+private val PanelRaised: Color @Composable get() = MaterialTheme.colorScheme.surfaceVariant
+private val Mint: Color @Composable get() = MaterialTheme.colorScheme.primary
+private val Sky: Color @Composable get() = MaterialTheme.colorScheme.secondary
+private val Muted: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -69,7 +73,22 @@ class MainActivity : ComponentActivity() {
         getSharedPreferences("privacy_options", MODE_PRIVATE).edit().clear().apply()
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = Mint, secondary = Sky, background = Bg, surface = Panel, surfaceVariant = PanelRaised, onBackground = Color.White, onSurface = Color.White)) {
+            val prefs = remember { getSharedPreferences("appearance", MODE_PRIVATE) }
+            var appearance by remember { mutableStateOf(prefs.getString("mode", "system") ?: "system") }
+            val systemDark = isSystemInDarkTheme()
+            val dark = when (appearance) { "light" -> false; "dark" -> true; else -> systemDark }
+            val scheme = if (dark) healthDarkColors else healthLightColors
+            SideEffect {
+                androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+                if (android.os.Build.VERSION.SDK_INT < 35) {
+                    window.statusBarColor = scheme.background.toArgb()
+                    window.navigationBarColor = scheme.surface.toArgb()
+                }
+            }
+            MaterialTheme(colorScheme = scheme, shapes = healthShapes) {
                 var dao by remember { mutableStateOf<HealthDao?>(null) }
                 var failed by remember { mutableStateOf(false) }
                 var retry by remember { mutableIntStateOf(0) }
@@ -80,7 +99,7 @@ class MainActivity : ComponentActivity() {
                     catch (_: Exception) { failed = true }
                 }
                 val ready = dao
-                if (ready != null) HealthApp(ready)
+                if (ready != null) HealthApp(ready, appearance, onAppearance = { appearance = it; prefs.edit().putString("mode", it).apply() })
                 else Surface(modifier = Modifier.fillMaxSize()) {
                     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                         if (failed) {
@@ -99,8 +118,8 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@Composable private fun HealthApp(dao: HealthDao) {
-    var tab by remember { mutableIntStateOf(0) }
+@Composable private fun HealthApp(dao: HealthDao, appearance: String, onAppearance: (String) -> Unit) {
+    var tab by rememberSaveable { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val measurements by dao.measurements().collectAsStateWithLifecycle(emptyList())
     val medicines by dao.medicines().collectAsStateWithLifecycle(emptyList())
@@ -327,7 +346,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     var moreMenuExpanded by remember { mutableStateOf(false) }
-    Scaffold(containerColor = Bg, bottomBar = {
+    Scaffold(containerColor = Bg, contentColor = MaterialTheme.colorScheme.onBackground, bottomBar = {
         Box {
             NavigationBar(containerColor = Panel) {
                 NavigationBarItem(
@@ -362,6 +381,7 @@ class MainActivity : ComponentActivity() {
                     Triple("Архив", Icons.Default.FolderOpen, 5),
                     Triple("Анализы", Icons.Default.Description, 6),
                     Triple("Резервное копирование", Icons.Default.Storage, 7),
+                    Triple("Оформление", Icons.Default.Palette, 9),
                     Triple("О приложении", Icons.Default.Info, 8)
                 )
                 moreItems.forEach { (label, icon, destination) ->
@@ -376,9 +396,18 @@ class MainActivity : ComponentActivity() {
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(Mint, Color(0xFF3A9D98)))), contentAlignment = Alignment.Center) { Icon(Icons.Default.Favorite, null, tint = Color(0xFF08201F), modifier = Modifier.size(23.dp)) }
-                Column(Modifier.weight(1f).padding(start = 11.dp)) { Text("МОЁ ЗДОРОВЬЕ", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp); Text("Личный журнал здоровья", color = Muted, fontSize = 11.sp); Text("Версия ${packageInfo.versionName ?: "—"}", color = Muted, fontSize = 9.sp) }
-                Surface(color = Mint.copy(alpha = 0.12f), shape = RoundedCornerShape(50)) { Text("●  ЛОКАЛЬНО", color = Mint, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) }
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("МОЁ ЗДОРОВЬЕ", modifier = Modifier.weight(1f, fill = false), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        androidx.compose.foundation.Image(
+                            painter = androidx.compose.ui.res.painterResource(ru.health360.app.R.drawable.ic_launcher_foreground),
+                            contentDescription = null, modifier = Modifier.size(36.dp))
+                    }
+                    Text("Версия ${packageInfo.versionName?.substringBefore('-') ?: "—"}", color = Muted, fontSize = 12.sp)
+                }
+                Surface(color = Mint.copy(alpha = 0.12f), shape = RoundedCornerShape(50)) {
+                    Text("ЛОКАЛЬНО", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp))
+                }
             }
             if (updateTag != null && updateEnabled) {
                 val tag = updateTag!!
@@ -407,6 +436,7 @@ class MainActivity : ComponentActivity() {
                 6 -> LabPhotoScreen(dao)
                 7 -> BackupScreen(lastBackupAt, lastBackupUri != null, backupBusy, onCreate = ::createBackup,
                     onShare = ::shareBackup, onRestore = { if (!backupBusy) importBackup.launch(arrayOf("*/*")) })
+                9 -> AppearanceScreen(appearance, onAppearance)
                 else -> AboutAppScreen(version = packageInfo.versionName ?: "—", updateEnabled = updateEnabled, onUpdateEnabled = { updateEnabled = it; updatePrefs.edit().putBoolean("enabled", it).apply() }, updateStatus = updateStatus, checking = checkingUpdate, updateTag = updateTag, onCheck = { scope.launch { checkRelease(true) } }, onErase = {
                     scope.launch {
                         backupBusy = true
@@ -546,10 +576,10 @@ class MainActivity : ComponentActivity() {
     val next = remember(reminders, now) { ru.health360.app.reminders.ReminderDates.upcoming(now, reminders) }
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement=Arrangement.spacedBy(12.dp), contentPadding=PaddingValues(bottom=18.dp)) {
         item { Card(Modifier.fillMaxWidth(), shape=RoundedCornerShape(26.dp), colors=CardDefaults.cardColors(containerColor=PanelRaised)) {
-            Box(Modifier.background(Brush.linearGradient(listOf(Color(0xFF1E4847),Color(0xFF142B32),Color(0xFF18232B)))).padding(20.dp)) { Column {
+            Box(Modifier.background(Brush.linearGradient(listOf(Mint.copy(alpha = 0.18f).compositeOver(PanelRaised), PanelRaised))).padding(20.dp)) { Column {
                 Row(verticalAlignment=Alignment.CenterVertically) { Text("ВАШЕ ЗДОРОВЬЕ",color=Mint,fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.sp); Spacer(Modifier.weight(1f)); Icon(Icons.Default.Favorite,null,tint=Mint,modifier=Modifier.size(25.dp)) }
                 Text("Всё важное\nв одном месте",fontSize=27.sp,lineHeight=31.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=15.dp))
-                Text("Показатели, препараты и напоминания — в локальном журнале устройства.",color=Color(0xFFC0D5D4),fontSize=12.sp,lineHeight=18.sp,modifier=Modifier.padding(top=7.dp))
+                Text("Показатели, препараты и напоминания — в локальном журнале устройства.",color=Muted,fontSize=12.sp,lineHeight=18.sp,modifier=Modifier.padding(top=7.dp))
                 Row(Modifier.padding(top=15.dp),verticalAlignment=Alignment.CenterVertically) { Icon(Icons.Default.Lock,null,tint=Mint,modifier=Modifier.size(15.dp)); Text("  Данные хранятся в локальной базе приложения",color=Mint,fontSize=11.sp) }
             } }
         } }
@@ -815,6 +845,8 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
 }
 
 @Composable private fun TrendChart(values: List<Double>) {
+    val chartMuted = Muted
+    val chartMint = Mint
     val low = (values.minOrNull() ?: 0.0) - 5.0
     val high = (values.maxOrNull() ?: 1.0) + 5.0
     Card(Modifier.fillMaxWidth().height(170.dp), colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
@@ -822,7 +854,7 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
             val left = 8f; val right = size.width - 8f; val top = 8f; val bottom = size.height - 8f
             for (i in 0..3) {
                 val y = top + (bottom - top) * i / 3f
-                drawLine(Muted.copy(alpha = 0.18f), androidx.compose.ui.geometry.Offset(left, y), androidx.compose.ui.geometry.Offset(right, y), 1f)
+                drawLine(chartMuted.copy(alpha = 0.18f), androidx.compose.ui.geometry.Offset(left, y), androidx.compose.ui.geometry.Offset(right, y), 1f)
             }
             val range = (high - low).coerceAtLeast(1.0)
             val path = Path()
@@ -830,14 +862,17 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
                 val x = left + (right - left) * index / (values.size - 1).coerceAtLeast(1)
                 val y = bottom - ((value - low) / range).toFloat() * (bottom - top)
                 if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                drawCircle(Mint, 4f, androidx.compose.ui.geometry.Offset(x, y))
+                drawCircle(chartMint, 4f, androidx.compose.ui.geometry.Offset(x, y))
             }
-            drawPath(path, Mint, style = Stroke(width = 3f))
+            drawPath(path, chartMint, style = Stroke(width = 3f))
         }
     }
 }
 
 @Composable private fun PressureTrend(rows: List<Measurement>) {
+    val chartMuted = Muted
+    val chartMint = Mint
+    val chartSky = Sky
     val sorted = rows.filter { it.value2 != null }.sortedBy { it.measuredAt }
     if (sorted.size < 2) return
     val high = kotlin.math.ceil((sorted.maxOf { it.value1 } + 5.0) / 10.0) * 10
@@ -857,7 +892,7 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
                 Canvas(Modifier.weight(1f).fillMaxHeight().padding(vertical = 8.dp, horizontal = 4.dp)) {
                     for (i in 0..4) {
                         val y = size.height * i / 4f
-                        drawLine(Muted.copy(alpha = .18f), androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), 1f)
+                        drawLine(chartMuted.copy(alpha = .18f), androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), 1f)
                     }
                     fun drawSeries(values: List<Double>, color: Color) {
                         val path = Path()
@@ -869,8 +904,8 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
                         }
                         drawPath(path, color, style = Stroke(width = 2f))
                     }
-                    drawSeries(sorted.map { it.value1 }, Mint)
-                    drawSeries(sorted.map { it.value2!! }, Sky)
+                    drawSeries(sorted.map { it.value1 }, chartMint)
+                    drawSeries(sorted.map { it.value2!! }, chartSky)
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -957,7 +992,7 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
     Card(Modifier.fillMaxWidth().padding(top = 10.dp), colors = CardDefaults.cardColors(containerColor = PanelRaised), shape = RoundedCornerShape(18.dp)) { Column(Modifier.padding(15.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.Insights, null, tint = Mint); Text("  Локальный аналитик", color = Mint, fontWeight = FontWeight.Bold) }
         Text("Наблюдения по сохранённым данным. Они не устанавливают причины изменений, не являются диагнозом и не заменяют врача.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp, bottom = 8.dp))
-        insights.forEach { Text("• $it", color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp)) }
+        insights.forEach { Text("• $it", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp)) }
         Text("Отметок приёма препаратов за всё время: ${intakes.size}", color = Mint, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
     } }
     Text("При резком ухудшении самочувствия или тревожных симптомах обращайтесь за медицинской помощью. Не меняйте препараты по выводам приложения.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 12.dp))
@@ -1130,7 +1165,7 @@ data class BackupPayload(
     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(title, color = Mint, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            Text(body, color = Color.White, fontSize = 12.sp, lineHeight = 17.sp)
+            Text(body, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, lineHeight = 17.sp)
         }
     }
 }
