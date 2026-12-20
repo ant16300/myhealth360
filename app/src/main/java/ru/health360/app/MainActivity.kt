@@ -57,6 +57,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import ru.health360.app.reminders.ReminderScheduler
 import ru.health360.app.reminders.ReminderRoute
 import ru.health360.app.reminders.MedicationAlarm
+import ru.health360.app.reminders.MedicalEvents
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -488,7 +489,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             when (tab) {
-                0 -> HomeScreen(measurements, medicines.count { it.active }, reminders, onOpenDiary = { tab = 1 }, onOpenMedicines = { tab = 2 }, onOpenReminders = { tab = 3 })
+                0 -> HomeScreen(measurements, medicines.count { it.active }, reminders, onOpenDiary = { tab = 1 }, onOpenMedicines = { tab = 2 }, onOpenReminders = { tab = 3 }, onMedicalEvent = { id -> tab = 3; genericReminderId = id })
                 1 -> MeasurementsScreen(measurements, onAdd = { records -> dao.saveMeasurements(records) }, onDelete = { item -> scope.launch { dao.deleteMeasurement(item) } })
                 2 -> MedicinesScreen(medicines, intakes, onSave = { scope.launch { dao.saveMedicine(it) } }, onDelete = { scope.launch { dao.deleteMedicine(it) } }, onToggle = { scope.launch { dao.saveMedicine(it.copy(active = !it.active)) } }, onTake = { med -> scope.launch { dao.addIntake(MedicationIntake(medicineId = med.id, medicineName = med.name, dose = med.dose)) } })
                 3 -> RemindersScreen(reminders, notificationsEnabled = notificationsEnabled, onRequestNotifications = requestNotifications, onSave = { scope.launch { dao.saveReminder(it) } }, onDelete = { id -> scope.launch { dao.deleteReminder(id); ReminderScheduler.cancel(context, id) } }, onToggle = { scope.launch { dao.saveReminder(it.copy(enabled = !it.enabled)) } })
@@ -544,7 +545,27 @@ class MainActivity : ComponentActivity() {
         AlertDialog(
             onDismissRequest = { genericReminderId = 0L },
             title = { Text(reminder.title) },
-            text = { Text(reminder.details.ifBlank { "Запланированное действие" }) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    reminder.medicalAt?.let { Text(MedicalEvents.dateLabel(it)) }
+                    Text(reminder.details.ifBlank { "Запланированное действие" })
+                    if (MedicalEvents.offerReport(reminder,System.currentTimeMillis(),java.time.ZoneId.systemDefault())) {
+                        Text("Можно подготовить актуальный отчёт для врача.")
+                        Button(onClick={
+                            scope.launch {
+                                dao.resolveReportOffer(reminder.id,requireNotNull(reminder.medicalAt))
+                                genericReminderId=0L
+                                reportDays=30
+                                reportFormat="PDF"
+                                reportOptions=true
+                            }
+                        },modifier=Modifier.fillMaxWidth()){Text("Подготовить отчёт")}
+                        TextButton(onClick={
+                            scope.launch { dao.resolveReportOffer(reminder.id,requireNotNull(reminder.medicalAt));genericReminderId=0L }
+                        }){Text("Не предлагать снова")}
+                    }
+                }
+            },
             confirmButton = { TextButton(onClick = { genericReminderId = 0L }) { Text("Закрыть") } }
         )
     }
@@ -722,7 +743,7 @@ class MainActivity : ComponentActivity() {
         Column(Modifier.padding(15.dp)) { Text(title, color = Muted, fontSize = 13.sp); Text(value, fontSize = 24.sp, fontWeight = FontWeight.Bold); Text(caption, color = Muted, fontSize = 12.sp) }
     }
 }
-@Composable private fun HomeScreen(data: List<Measurement>, meds: Int, reminders: List<Reminder>, onOpenDiary: () -> Unit, onOpenMedicines: () -> Unit, onOpenReminders: () -> Unit) {
+@Composable private fun HomeScreen(data: List<Measurement>, meds: Int, reminders: List<Reminder>, onOpenDiary: () -> Unit, onOpenMedicines: () -> Unit, onOpenReminders: () -> Unit, onMedicalEvent: (Long) -> Unit) {
     val pressure=data.firstOrNull { it.type=="Давление" && it.value2!=null }
     val pulse=data.firstOrNull { it.type=="Пульс" }; val weight=data.firstOrNull { it.type=="Вес" }
     var now by remember { mutableStateOf(java.time.ZonedDateTime.now()) }
@@ -779,6 +800,21 @@ class MainActivity : ComponentActivity() {
         item { Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(18.dp)) { Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
             Icon(Icons.Default.Alarm,null,tint=Mint,modifier=Modifier.size(22.dp)); Column(Modifier.weight(1f).padding(start=12.dp)){Text("Ближайшее напоминание",color=Muted,fontSize=11.sp);Text(next?.let { "${it.first.title} · ${it.second.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM HH:mm"))}" } ?: "Пока не настроено",fontWeight=FontWeight.SemiBold,fontSize=13.sp)}; IconButton(onClick=onOpenReminders){Icon(Icons.Default.ChevronRight,"Открыть",tint=Mint)}
         } } }
+        MedicalEvents.upcoming(now.toInstant().toEpochMilli(), reminders)?.let { event ->
+            item {
+                Card(onClick = { onMedicalEvent(event.id) }, modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor=Panel)) {
+                    Row(Modifier.padding(14.dp), verticalAlignment=Alignment.CenterVertically) {
+                        Icon(Icons.Default.Event,null,tint=Mint)
+                        Column(Modifier.weight(1f).padding(start=12.dp)) {
+                            Text("Ближайшее медицинское событие", color=Muted)
+                            Text(event.title,fontWeight=FontWeight.Bold)
+                            Text(MedicalEvents.dateLabel(requireNotNull(event.medicalAt)))
+                        }
+                        Icon(Icons.Default.ChevronRight,"Открыть",tint=Mint)
+                    }
+                }
+            }
+        }
         item { Text("Недавняя история",fontSize=17.sp,fontWeight=FontWeight.Bold) }
         items(data.take(4)) { row -> Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)) { Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically) { Column(Modifier.weight(1f)){Text(row.type,fontWeight=FontWeight.SemiBold,fontSize=13.sp);Text(dateTime(row.measuredAt),color=Muted,fontSize=10.sp)};Text(measurementValue(row),color=Mint,fontWeight=FontWeight.Bold,fontSize=15.sp) } } }
     }
@@ -997,7 +1033,7 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
         OutlinedButton(onClick = onRequestNotifications, modifier = Modifier.fillMaxWidth()) { Text("Включить уведомления") }
     }
     Button(onClick = { show = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Создать напоминание") }
-    LazyColumn { items(items, key = { it.id }) { r -> Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = Panel)) { Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(r.title, fontWeight = FontWeight.Bold); Text(String.format(Locale.getDefault(), "%02d:%02d", r.hour, r.minute), color = Mint); Text(r.details, color = Muted, fontSize = 12.sp); Text(if (r.monthDay > 0) "Ежемесячно: ${r.monthDay}-го числа" else daysLabel(r.weekdaysMask), color = Muted, fontSize = 11.sp) }; Switch(r.enabled, { onToggle(r) }); IconButton(onClick = { editing = r }) { Icon(Icons.Default.Edit, "Изменить напоминание") }; IconButton(onClick = { deleting = r }) { Icon(Icons.Default.Delete, "Удалить") } } } } }
+    LazyColumn { items(items, key = { it.id }) { r -> Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = Panel)) { Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(r.title, fontWeight = FontWeight.Bold); Text(r.medicalAt?.let { MedicalEvents.dateLabel(it) } ?: String.format(Locale.getDefault(), "%02d:%02d", r.hour, r.minute), color = Mint); Text(r.details, color = Muted, fontSize = 12.sp); Text(if (MedicalEvents.isMedical(r.actionType)) "Медицинское событие" else if (r.monthDay > 0) "Ежемесячно: ${r.monthDay}-го числа" else daysLabel(r.weekdaysMask), color = Muted, fontSize = 11.sp) }; Switch(r.enabled, { onToggle(r) }); IconButton(onClick = { editing = r }) { Icon(Icons.Default.Edit, "Изменить напоминание") }; IconButton(onClick = { deleting = r }) { Icon(Icons.Default.Delete, "Удалить") } } } } }
     if (show || editing != null) ReminderDialog(initial = editing, onDismiss = { show = false; editing = null }, onSave = { onSave(it); show = false; editing = null })
     deleting?.let { row -> ConfirmDelete("Удалить напоминание «${row.title}»?", { deleting = null }) { onDelete(row.id); deleting = null } }
 }
@@ -1011,15 +1047,23 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
     var monthly by remember { mutableStateOf((initial?.monthDay ?: 0) > 0) }
     var day by remember { mutableStateOf(initial?.monthDay?.takeIf { it > 0 }?.toString() ?: "1") }
     var actionType by rememberSaveable { mutableStateOf(initial?.let(ReminderRoute::action) ?: ReminderRoute.OTHER) }
+    var eventDate by rememberSaveable { mutableStateOf(initial?.medicalAt?.let { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate().format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.uuuu")) }.orEmpty()) }
+    val medical = MedicalEvents.isMedical(actionType)
     val h = hour.toIntOrNull()
     val min = minute.toIntOrNull()
     val date = day.toIntOrNull()
+    val event = remember(eventDate,h,min,medical) {
+        if (!medical || h==null || min==null) null else runCatching {
+            java.time.LocalDate.parse(eventDate,java.time.format.DateTimeFormatter.ofPattern("dd.MM.uuuu").withResolverStyle(java.time.format.ResolverStyle.STRICT))
+                .atTime(h,min).atZone(java.time.ZoneId.systemDefault())
+        }.getOrNull()
+    }
     val valid = title.isNotBlank() && h != null && h in 0..23 && min != null && min in 0..59 &&
-        (if (monthly) date != null && date in 1..31 else mask != 0)
+        (if (medical) event != null && event.toInstant().toEpochMilli() > System.currentTimeMillis() else if (monthly) date != null && date in 1..31 else mask != 0)
     AlertDialog(onDismissRequest = onDismiss, title = { Text(if (initial == null) "Новое напоминание" else "Изменить напоминание") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             OutlinedTextField(title, { title = it.take(160) }, label = { Text("Название") }, singleLine = true)
-            OutlinedTextField(details, { details = it.take(500) }, label = { Text("Описание") }, singleLine = true)
+            OutlinedTextField(details, { details = it.take(4000) }, label = { Text(if(medical) "Указания врача, документы и детали" else "Описание") }, modifier=Modifier.fillMaxWidth())
             Text("Действие при нажатии на уведомление")
             ReminderRoute.choices.forEach { (value, label) ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1031,6 +1075,10 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
                 OutlinedTextField(hour, { hour = it.take(2).filter(Char::isDigit) }, label = { Text("Часы") }, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), isError = h == null || h !in 0..23)
                 OutlinedTextField(minute, { minute = it.take(2).filter(Char::isDigit) }, label = { Text("Минуты") }, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), isError = min == null || min !in 0..59)
             }
+            if (medical) {
+                OutlinedTextField(eventDate,{eventDate=it.take(10)},label={Text("Дата события (ДД.ММ.ГГГГ)")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                if (actionType == MedicalEvents.DOCTOR) Text("Основное напоминание накануне, если до приёма остаётся больше суток. Предложение отчёта можно отклонить.",color=Muted)
+            } else {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(selected = !monthly, onClick = { monthly = false }, label = { Text("По неделям") })
                 FilterChip(selected = monthly, onClick = { monthly = true }, label = { Text("Ежемесячно") })
@@ -1046,10 +1094,14 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
                     }
                 }
             }
+            }
             Text("Android может доставлять уведомления с задержкой из-за энергосбережения.", color = Muted, fontSize = 12.sp)
         }
     }, confirmButton = { TextButton(enabled = valid, onClick = {
-        onSave(Reminder(id = initial?.id ?: 0, enabled = initial?.enabled ?: true, title = title.trim(), details = details.trim(), hour = requireNotNull(h), minute = requireNotNull(min), weekdaysMask = if (monthly) 127 else mask, monthDay = if (monthly) requireNotNull(date) else 0, actionType = actionType))
+        val eventAt=event?.toInstant()?.toEpochMilli()
+        val unchanged=eventAt!=null && initial?.medicalAt==eventAt && initial?.actionType==actionType
+        val notifyAt=if(unchanged)initial?.medicalNotifyAt else event?.let{ MedicalEvents.notificationTime(actionType,it,java.time.ZonedDateTime.now(it.zone)) }
+        onSave(Reminder(id = initial?.id ?: 0, enabled = initial?.enabled ?: true, title = title.trim(), details = details.trim(), hour = requireNotNull(h), minute = requireNotNull(min), weekdaysMask = if (medical || monthly) 127 else mask, monthDay = if (!medical && monthly) requireNotNull(date) else 0, actionType = actionType,medicalAt=eventAt,medicalNotifyAt=notifyAt,reportOfferResolved=unchanged && initial?.reportOfferResolved==true))
     }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
 }
 
