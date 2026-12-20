@@ -2,6 +2,17 @@ package ru.health360.app
 
 import android.content.Intent
 import android.graphics.Rect
+import kotlinx.coroutines.runBlocking
+import ru.health360.app.data.HealthDatabase
+import ru.health360.app.data.Medicine
+import ru.health360.app.data.MedicationSchedule
+import ru.health360.app.data.MedicationSchedules
+import ru.health360.app.data.MedicationSlot
+import ru.health360.app.data.Reminder
+import ru.health360.app.reminders.MedicationAlarm
+import ru.health360.app.reminders.ReminderRoute
+import ru.health360.app.reminders.ReminderScheduler
+import java.time.ZonedDateTime
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -78,5 +89,61 @@ class UiNavigationSmokeTest {
         openMore("О приложении","О приложении")
         tap("Главная")
         visible("Главная")
+    }
+
+    @Test fun overlappingNotificationRoutesPreserveActiveDialogAndDoNotCreateRecords() {
+        val dao=HealthDatabase.get(context).dao()
+        val time=ZonedDateTime.now().minusMinutes(1).withSecond(0).withNano(0)
+        val occurrence=time.toInstant().toEpochMilli()
+        val schedule=MedicationSchedule("daily",0,listOf(MedicationSlot(time.hour*60+time.minute,"5 мг")),true,true)
+        val snapshot=runBlocking { dao.snapshotBackup() }
+        var measurementId=0L
+        var genericId=0L
+        var medicineId=0L
+        try {
+            runBlocking {
+                measurementId=dao.saveReminder(Reminder(title="Тест давления",hour=12,minute=0,actionType=ReminderRoute.MEASUREMENT_PRESSURE))
+                genericId=dao.saveReminder(Reminder(title="Тест обычного события",hour=12,minute=0,actionType=ReminderRoute.OTHER))
+                medicineId=dao.saveMedicine(Medicine(name="Тестовый препарат",structuredSchedule=MedicationSchedules.encode(schedule)))
+            }
+            fun reminderIntent(id:Long)=Intent(context,MainActivity::class.java)
+                .setAction(ReminderRoute.OPEN_ACTION).putExtra(ReminderRoute.EXTRA_ID,id)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            fun medicationIntent()=Intent(context,MainActivity::class.java)
+                .setAction(MedicationAlarm.OPEN).putExtra(MedicationAlarm.OCCURRENCE,occurrence)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            context.startActivity(reminderIntent(measurementId).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK))
+            visible("Новое измерение")
+            context.startActivity(medicationIntent())
+            device.waitForIdle(2_000)
+            visible("Новое измерение")
+            assertFalse("Medication dialog covered an active measurement",device.hasObject(By.text("Подтвердить приём")))
+            tap("Отмена")
+            visible("Подтвердить приём")
+            context.startActivity(medicationIntent())
+            device.waitForIdle(2_000)
+            visible("Подтвердить приём")
+            context.startActivity(reminderIntent(genericId))
+            device.waitForIdle(2_000)
+            visible("Подтвердить приём")
+            tap("Отмена")
+            // The generic reminder is now displayed, without dismissing or saving the medication event.
+            visible("Тест обычного события")
+            tap("Закрыть")
+            visible("Создать напоминание")
+            runBlocking {
+                val after=dao.snapshotBackup()
+                assertEquals(snapshot.measurements,after.measurements)
+                assertEquals(snapshot.intakes,after.intakes)
+            }
+        } finally {
+            runBlocking {
+                for(id in listOf(measurementId,genericId).filter{it>0L}) {
+                    dao.deleteReminder(id)
+                    ReminderScheduler.cancel(context,id)
+                }
+                if(medicineId>0L)dao.deleteMedicine(medicineId)
+            }
+        }
     }
 }
