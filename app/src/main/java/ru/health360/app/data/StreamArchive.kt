@@ -20,7 +20,7 @@ internal object StreamArchive {
     private val extensions = mapOf("application/pdf" to "pdf", "image/jpeg" to "jpg", "image/png" to "png",
         "image/webp" to "webp", "image/gif" to "gif", "image/bmp" to "bmp", "image/heic" to "heic",
         "image/heif" to "heif", "image/tiff" to "tif", "image/avif" to "avif", "image/*" to "img",
-        "application/octet-stream" to "bin")
+        "application/octet-stream" to "bin", "text/plain" to "txt")
     data class Metadata(val title: String, val mimeType: String, val addedAt: Long, val note: String)
     data class Staged(val metadata: Metadata, val file: File)
     data class Prepared(val payload: BackupPayload, val documents: List<Staged>?, val directory: File) {
