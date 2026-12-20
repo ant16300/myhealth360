@@ -149,21 +149,22 @@ class UiNavigationSmokeTest {
     }
 
     @Test fun homeSummaryCardsNavigateFromDifferentPartsOfTheirSurface() {
-        fun startHome() {
-            context.startActivity(Intent(context, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-            visible("ВАШЕ ЗДОРОВЬЕ")
-        }
+        // Start only once. Repeated CLEAR_TASK launches can replace an already visible
+        // Home activity between reading its bounds and injecting a coordinate tap.
+        context.startActivity(Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        visible("ВАШЕ ЗДОРОВЬЕ")
+
         fun cardBounds(label: String): Rect {
             val selector = By.res("home-stat-$label")
-            // At large font sizes a summary card can be below the fold.
             repeat(5) {
                 try {
                     val node = device.wait(Until.findObject(selector), 2_000)
                     if (node != null && node.isClickable) {
                         val bounds = node.visibleBounds
+                        val navigation = visible("Главная")
                         if (bounds.width() >= 80 && bounds.height() >= 80 &&
-                            bounds.top > 0 && bounds.bottom < device.displayHeight - 100)
+                            bounds.top > 0 && bounds.bottom < navigation.top)
                             return bounds
                     }
                 } catch (_: androidx.test.uiautomator.StaleObjectException) {
@@ -177,16 +178,24 @@ class UiNavigationSmokeTest {
         }
         val destinations = listOf("Записи" to "Добавить измерение",
             "Препараты" to "Добавить препарат", "Напоминания" to "Создать напоминание")
-        for ((label, destination) in destinations) {
-            // Different interior points represent the icon area, number, and label.
-            for ((xFraction, yFraction) in listOf(.25f to .25f, .5f to .5f, .75f to .75f)) {
-                startHome()
-                val bounds = cardBounds(label)
-                assertTrue(device.click(bounds.left + (bounds.width() * xFraction).toInt(),
-                    bounds.top + (bounds.height() * yFraction).toInt()))
-                visible(destination)
-                tap("Главная")
-                visible("ВАШЕ ЗДОРОВЬЕ")
+        for ((cardIndex, pair) in destinations.withIndex()) {
+            val (label, destination) = pair
+            for ((pointIndex, fractions) in listOf(.25f to .25f, .5f to .5f, .75f to .75f).withIndex()) {
+                val (xFraction, yFraction) = fractions
+                try {
+                    device.waitForIdle(2_000)
+                    val bounds = cardBounds(label)
+                    val x = bounds.left + (bounds.width() * xFraction).toInt()
+                    val y = bounds.top + (bounds.height() * yFraction).toInt()
+                    println("Summary card $label point $pointIndex: bounds=$bounds tap=($x,$y)")
+                    assertTrue(device.click(x, y))
+                    visible(destination)
+                    tap("Главная")
+                    visible("ВАШЕ ЗДОРОВЬЕ")
+                } catch (failure: Throwable) {
+                    runCatching { capture("card-failure-$cardIndex-$pointIndex") }
+                    throw AssertionError("Card $label point $pointIndex: expected $destination", failure)
+                }
             }
         }
     }
