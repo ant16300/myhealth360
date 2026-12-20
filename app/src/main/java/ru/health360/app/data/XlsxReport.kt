@@ -53,8 +53,11 @@ internal object XlsxReport {
         val record = event.measurement
         val time = Instant.ofEpochMilli(record.measuredAt).atZone(zone)
         val day = time.toLocalDate()
-        val bp = record.takeIf { it.type == "Давление" && it.unit == "мм рт. ст." && it.value2 != null }
-        val pulse = (event.linkedPulse ?: record.takeIf { it.type == "Пульс" })?.takeIf { it.unit == "уд/мин" }
+        // Apply the same validity rules as the PDF summary. Preserve excluded
+        // records in the other-value columns or linked-pulse note, not the averages.
+        val bp = record.takeIf { it.type == "Давление" && it.unit == "мм рт. ст." && PersonalAnalytics.valid(it) }
+        val pulse = (event.linkedPulse ?: record.takeIf { it.type == "Пульс" })
+            ?.takeIf { it.unit == "уд/мин" && PersonalAnalytics.valid(it) }
         val other = record.takeIf { bp == null && (pulse == null || it !== pulse) }
         val extraPulse = event.linkedPulse?.takeIf { pulse == null }
         val period = when (time.hour) { in 5..11 -> "Утро"; in 12..17 -> "День"; in 18..23 -> "Вечер"; else -> "Ночь" }

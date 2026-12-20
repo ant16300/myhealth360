@@ -59,6 +59,39 @@ class XlsxReportTest {
         assertTrue(files.getValue("xl/worksheets/sheet1.xml").contains("AVERAGE"))
     }
 
+    @Test fun invalidVitalsArePreservedWithoutAffectingSummary() {
+        val records = listOf(
+            Measurement(type="Давление",value1=120.0,value2=75.0,unit="мм рт. ст.",measuredAt=now-3000),
+            Measurement(type="Давление",value1=60.0,value2=80.0,unit="мм рт. ст.",measuredAt=now-2000),
+            Measurement(type="Пульс",value1=72.0,unit="уд/мин",measuredAt=now-1000),
+            Measurement(type="Пульс",value1=0.0,unit="уд/мин",measuredAt=now)
+        )
+        val files = export(BackupPayload(measurements=records))
+        val data = files.getValue("xl/worksheets/sheet3.xml")
+        val summary = files.getValue("xl/worksheets/sheet1.xml")
+        fun cellValue(xml: String, address: String): String? {
+            val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+                .parse(ByteArrayInputStream(xml.toByteArray(Charsets.UTF_8)))
+            val cells = doc.getElementsByTagName("c")
+            for (i in 0 until cells.length) {
+                val cell = cells.item(i) as org.w3c.dom.Element
+                if (cell.getAttribute("r") == address)
+                    return cell.getElementsByTagName("v").item(0)?.textContent
+            }
+            return null
+        }
+        assertEquals(120.0, cellValue(summary,"B4")!!.toDouble(),0.0)
+        assertEquals(75.0, cellValue(summary,"B5")!!.toDouble(),0.0)
+        assertEquals(72.0, cellValue(summary,"B6")!!.toDouble(),0.0)
+        for (row in 4..6) assertEquals(1.0,cellValue(summary,"D$row")!!.toDouble(),0.0)
+        assertNull(cellValue(data,"C5"))
+        assertNull(cellValue(data,"D5"))
+        assertEquals(60.0,cellValue(data,"H5")!!.toDouble(),0.0)
+        assertEquals(80.0,cellValue(data,"I5")!!.toDouble(),0.0)
+        assertNull(cellValue(data,"E7"))
+        assertEquals(0.0,cellValue(data,"H7")!!.toDouble(),0.0)
+    }
+
     @Test fun emptyWorkbookHasNoInventedMeasurementsOrMedicineData() {
         val files = export(BackupPayload(medicines=listOf(Medicine(name="hidden"))),false)
         assertFalse(files.getValue("xl/worksheets/sheet2.xml").contains("hidden"))
