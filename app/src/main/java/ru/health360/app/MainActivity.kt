@@ -443,23 +443,29 @@ class MainActivity : ComponentActivity() {
     var moreMenuExpanded by remember { mutableStateOf(false) }
     Scaffold(containerColor = Bg, contentColor = MaterialTheme.colorScheme.onBackground, bottomBar = {
         Box {
+            val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+            // Allocate more space to longer Russian labels on compact displays,
+            // without sacrificing their names, touch targets or system font scale.
+            val compactNavigation = configuration.screenWidthDp / configuration.fontScale < 360f
             NavigationBar(containerColor = Panel) {
                 NavigationBarItem(
                     selected = tab == 0,
+                    modifier = Modifier.weight(if (compactNavigation) 1.05f else 1f),
                     onClick = { tab = 0; moreMenuExpanded = false },
                     icon = { Icon(Icons.Default.Home, contentDescription = "Главная") },
-                    label = { Text("Главная", maxLines = 2, softWrap = true, fontSize = 11.sp) }
+                    label = { Text("Главная", maxLines = 2, softWrap = true, fontSize = 11.sp, letterSpacing = 0.sp) }
                 )
                 NavigationBarItem(
                     selected = tab == 1,
+                    modifier = Modifier.weight(if (compactNavigation) 1.20f else 1f),
                     onClick = { tab = 1; moreMenuExpanded = false },
                     icon = { Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_diary_heart_pulse), contentDescription = "Дневник") },
-                    label = { Text("Дневник", maxLines = 2, softWrap = true, fontSize = 11.sp) }
+                    label = { Text("Дневник", maxLines = 2, softWrap = true, fontSize = 11.sp, letterSpacing = 0.sp) }
                 )
                 NavigationBarItem(
                     selected = tab == 2,
                     onClick = { tab = 2; moreMenuExpanded = false },
-                    modifier = Modifier.weight(1.4f),
+                    modifier = Modifier.weight(if (compactNavigation) 1.40f else 1f),
                     icon = { Icon(Icons.Default.Medication, contentDescription = "Лекарства") },
                     // The approved navigation labels stay unchanged. Give the longest
                     // label more horizontal space rather than shrinking the system font.
@@ -467,9 +473,10 @@ class MainActivity : ComponentActivity() {
                 )
                 NavigationBarItem(
                     selected = tab >= 3,
+                    modifier = Modifier.weight(if (compactNavigation) .75f else 1f),
                     onClick = { moreMenuExpanded = true },
                     icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "Ещё") },
-                    label = { Text("Ещё", maxLines = 2, softWrap = true, fontSize = 11.sp) }
+                    label = { Text("Ещё", maxLines = 2, softWrap = true, fontSize = 11.sp, letterSpacing = 0.sp) }
                 )
             }
             DropdownMenu(expanded = moreMenuExpanded, onDismissRequest = { moreMenuExpanded = false }) {
