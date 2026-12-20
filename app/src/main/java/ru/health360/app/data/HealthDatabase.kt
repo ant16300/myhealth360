@@ -49,7 +49,8 @@ data class MedicationIntake(
     val medicineName: String,
     val dose: String = "",
     val takenAt: Long = System.currentTimeMillis(),
-    val note: String = ""
+    val note: String = "",
+    val scheduledOccurrence: Long? = null
 )
 
 @Entity(tableName = "health_documents", indices = [Index("addedAt")])
@@ -78,6 +79,19 @@ data class HealthDocument(
     @Query("DELETE FROM medicines WHERE id = :id") suspend fun deleteMedicine(id: Long)
     @Query("SELECT * FROM medication_intakes ORDER BY takenAt DESC") fun intakes(): Flow<List<MedicationIntake>>
     @Insert suspend fun addIntake(item: MedicationIntake): Long
+    @Query("SELECT * FROM medication_intakes WHERE scheduledOccurrence = :occurrence") suspend fun intakesAt(occurrence: Long): List<MedicationIntake>
+    @Transaction suspend fun confirmMedicationEvent(occurrence: Long, chosen: List<Long>, zone: java.time.ZoneId): Int {
+        val now = System.currentTimeMillis()
+        if (occurrence <= 0L || occurrence > now || now - occurrence > 24 * 60 * 60_000L) return 0
+        val existing = intakesAt(occurrence).map { it.medicineId }.toSet()
+        val eligible = MedicationEvents.at(exportMedicines(), occurrence, zone).entries
+            .filter { it.confirm && it.medicineId in chosen && it.medicineId !in existing }
+        eligible.forEach { entry ->
+            addIntake(MedicationIntake(medicineId = entry.medicineId, medicineName = entry.name, dose = entry.dose,
+                takenAt = now, scheduledOccurrence = occurrence))
+        }
+        return eligible.size
+    }
     @Query("SELECT * FROM health_documents ORDER BY addedAt DESC") fun documents(): Flow<List<HealthDocument>>
     @Insert suspend fun addDocument(item: HealthDocument): Long
     @Update suspend fun updateDocument(item: HealthDocument): Int
@@ -118,7 +132,7 @@ data class HealthDocument(
     @Query("SELECT * FROM reminders ORDER BY hour, minute") suspend fun exportReminders(): List<Reminder>
 }
 
-@Database(entities = [Measurement::class, Medicine::class, Reminder::class, MedicationIntake::class, HealthDocument::class], version = 5, exportSchema = true)
+@Database(entities = [Measurement::class, Medicine::class, Reminder::class, MedicationIntake::class, HealthDocument::class], version = 6, exportSchema = true)
 abstract class HealthDatabase : RoomDatabase() {
     abstract fun dao(): HealthDao
     companion object {
@@ -147,6 +161,11 @@ abstract class HealthDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE medicines ADD COLUMN structuredSchedule TEXT")
             }
         }
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE medication_intakes ADD COLUMN scheduledOccurrence INTEGER")
+            }
+        }
         @Volatile private var INSTANCE: HealthDatabase? = null
         fun get(context: Context): HealthDatabase = INSTANCE ?: synchronized(this) {
             INSTANCE ?: openEncrypted(context.applicationContext).also { INSTANCE = it }
@@ -169,7 +188,7 @@ abstract class HealthDatabase : RoomDatabase() {
             try {
                 room = Room.databaseBuilder(context, HealthDatabase::class.java, name)
                     .openHelperFactory(PreservingCipherFactory(key))
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .apply { if (fresh) setJournalMode(RoomDatabase.JournalMode.TRUNCATE) }
                     .build()
                 val opened = room.openHelper.writableDatabase
