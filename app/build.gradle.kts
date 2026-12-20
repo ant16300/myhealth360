@@ -19,8 +19,8 @@ android {
         applicationId = "ru.health360.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "2.0.0"
+        versionCode = 19
+        versionName = "2.1.0-alpha01"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     ndkVersion = "28.1.13356709"
