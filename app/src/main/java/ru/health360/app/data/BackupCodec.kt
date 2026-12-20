@@ -92,6 +92,7 @@ object BackupCodec {
         val payload = Gson().fromJson(root, BackupPayload::class.java)
         require(payload.measurements.all { it.type.isNotBlank() && it.value1.isFinite() && (it.value2?.isFinite() != false) && it.measuredAt > 0 })
         require(payload.medicines.all { it.name.isNotBlank() })
+        payload.medicines.forEach { MedicationSchedules.decode(it.structuredSchedule) }
         require(payload.reminders.all { it.title.isNotBlank() && it.hour in 0..23 && it.minute in 0..59 && it.weekdaysMask in 0..127 && it.monthDay in 0..31 })
         require(payload.intakes.all { it.takenAt > 0 })
         if (version == 2) ArchiveBackup.validate(requireNotNull(payload.archive))
