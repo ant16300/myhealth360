@@ -61,11 +61,21 @@ jobs:
           for pair in "baseline:previous/moe-zdorovie-2.0.0.apk" "candidate:$candidate"; do
             name="${pair%%:*}"; apk="${pair#*:}"
             "$tools_dir/apksigner" verify --verbose --print-certs "$apk" > "signed-evidence/$name-signature.txt"
-            grep -E '^Signer #[0-9]+ certificate SHA-256 digest:' "signed-evidence/$name-signature.txt" | sort > "$RUNNER_TEMP/$name-cert"
+            python3 - "signed-evidence/$name-signature.txt" "$RUNNER_TEMP/$name-cert" <<'PY'
+          import re, sys, pathlib
+          raw = pathlib.Path(sys.argv[1]).read_text()
+          certs = re.findall(r"^\s*(?:Signer\s+#\d+\s+|V[123](?:\.1)?\s+Signer(?:\s+#\d+)?:\s*)certificate SHA-256 digest:\s*([0-9a-fA-F:]+)\s*$", raw, re.M | re.I)
+          certs = [x.replace(":", "").lower() for x in certs]
+          assert certs and all(len(x) == 64 for x in certs), "No public certificate fingerprint found"
+          pathlib.Path(sys.argv[2]).write_text("\n".join(sorted(set(certs))) + "\n")
+          PY
             test -s "$RUNNER_TEMP/$name-cert"
+            echo "Public certificate SHA-256: $name"
+            cat "$RUNNER_TEMP/$name-cert"
             "$tools_dir/aapt" dump badging "$apk" > "signed-evidence/$name-badging.txt"
           done
-          cmp "$RUNNER_TEMP/baseline-cert" "$RUNNER_TEMP/candidate-cert"
+          cmp "$RUNNER_TEMP/baseline-cert" "$RUNNER_TEMP/candidate-cert" || { echo "::error::Production certificates differ"; exit 1; }
+          echo "Production certificate fingerprints match."
           grep -F "package: name='ru.health360.app' versionCode='18' versionName='2.0.0'" signed-evidence/baseline-badging.txt
           grep -E "package: name='ru.health360.app' versionCode='19' versionName='2.1.0(-alpha[0-9]+)?'" signed-evidence/candidate-badging.txt
           grep -F "sdkVersion:'26'" signed-evidence/candidate-badging.txt
