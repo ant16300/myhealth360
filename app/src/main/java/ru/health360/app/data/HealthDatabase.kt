@@ -108,6 +108,8 @@ data class HealthDocument(
     }
     @Transaction suspend fun snapshotBackup(): ru.health360.app.BackupPayload =
         ru.health360.app.BackupPayload(measurements = exportMeasurements(), medicines = exportMedicines(), reminders = exportReminders(), intakes = exportIntakes())
+    @Transaction suspend fun snapshotWithDocuments(): Pair<ru.health360.app.BackupPayload, List<HealthDocument>> =
+        snapshotBackup() to exportDocuments()
     @Query("SELECT * FROM reminders WHERE id = :id LIMIT 1") suspend fun reminderById(id: Long): Reminder?
     @Query("SELECT * FROM measurements ORDER BY measuredAt DESC") suspend fun exportMeasurements(): List<Measurement>
     @Query("SELECT * FROM medicines ORDER BY name") suspend fun exportMedicines(): List<Medicine>
