@@ -58,6 +58,10 @@ grep -F 'OK (1 test)' "$root/prepared-report.log"
 adb shell am instrument -w -e class ru.health360.app.MedicationConfirmationTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/medication-confirm.log"
 grep -F 'OK (1 test)' "$root/medication-confirm.log"
 
+# Verify quantity resources in several device locales.
+adb shell am instrument -w -e class ru.health360.app.RussianTextTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/russian-text.log"
+grep -F 'OK (1 test)' "$root/russian-text.log"
+
 # Verify lab-photo privacy preflight using only synthetic images.
 adb shell am instrument -w -e class ru.health360.app.ai.LabPhotoPrivacyTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/lab-privacy.log"
 grep -F 'OK (1 test)' "$root/lab-privacy.log"
