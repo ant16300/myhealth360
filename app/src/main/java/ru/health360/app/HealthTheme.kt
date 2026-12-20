@@ -23,7 +23,13 @@ internal val healthDarkColors = darkColorScheme(
     background = Color(0xFF091316), surface = Color(0xFF142327),
     surfaceVariant = Color(0xFF1B3034), onBackground = Color.White,
     onSurface = Color.White, onSurfaceVariant = Color(0xFFA0B6B8),
-    outline = Color(0xFF789397), error = Color(0xFFFFB4AB)
+    outline = Color(0xFF789397), outlineVariant = Color(0xFF344C50),
+    surfaceTint = Color(0xFF76E4CF),
+    surfaceDim = Color(0xFF091316), surfaceBright = Color(0xFF35494D),
+    surfaceContainerLowest = Color(0xFF071013), surfaceContainerLow = Color(0xFF142327),
+    surfaceContainer = Color(0xFF1B3034), surfaceContainerHigh = Color(0xFF243B3F),
+    surfaceContainerHighest = Color(0xFF30474B),
+    error = Color(0xFFFFB4AB)
 )
 internal val healthLightColors = lightColorScheme(
     primary = Color(0xFF126A59), onPrimary = Color.White,
@@ -33,7 +39,13 @@ internal val healthLightColors = lightColorScheme(
     background = Color(0xFFF0F6F5), surface = Color.White,
     surfaceVariant = Color(0xFFE0EFEB), onBackground = Color(0xFF172A29),
     onSurface = Color(0xFF172A29), onSurfaceVariant = Color(0xFF455D5C),
-    outline = Color(0xFF6D8885), error = Color(0xFF9D2525)
+    outline = Color(0xFF6D8885), outlineVariant = Color(0xFFC0D5D0),
+    surfaceTint = Color(0xFF126A59),
+    surfaceDim = Color(0xFFDCE8E5), surfaceBright = Color.White,
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF7FAF9),
+    surfaceContainer = Color(0xFFEDF5F2), surfaceContainerHigh = Color(0xFFE0EFEB),
+    surfaceContainerHighest = Color(0xFFD7E8E3),
+    error = Color(0xFF9D2525)
 )
 internal val healthShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp), small = RoundedCornerShape(12.dp),

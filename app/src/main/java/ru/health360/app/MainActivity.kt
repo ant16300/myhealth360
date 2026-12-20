@@ -460,7 +460,13 @@ class MainActivity : ComponentActivity() {
                     selected = tab == 2,
                     onClick = { tab = 2; moreMenuExpanded = false },
                     icon = { Icon(Icons.Default.Medication, contentDescription = "Лекарства") },
-                    label = { Text("Лекарства", maxLines = 2, softWrap = true, fontSize = 11.sp) }
+                    label = {
+                        // Keep the full accessible name, but avoid breaking a Russian word
+                        // on small displays or with the user's enlarged system font.
+                        val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+                        val compact = configuration.screenWidthDp / configuration.fontScale < 340f
+                        Text(if (compact) "Приём" else "Лекарства", maxLines = 1, softWrap = false, fontSize = 11.sp)
+                    }
                 )
                 NavigationBarItem(
                     selected = tab >= 3,

@@ -36,6 +36,7 @@ class UiNavigationSmokeTest {
         do {
             try {
                 val node = device.findObject(By.text(label))
+                    ?: if (label == "Лекарства") device.findObject(By.desc(label)) else null
                 if (node != null) {
                     val bounds = node.visibleBounds
                     when {
