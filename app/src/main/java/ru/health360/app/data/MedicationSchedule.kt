@@ -10,7 +10,7 @@ import java.time.format.DateTimeFormatter
 internal data class MedicationSlot(val minuteOfDay:Int,val dose:String) {
     val time:String get()=LocalTime.of(minuteOfDay/60,minuteOfDay%60).format(DateTimeFormatter.ofPattern("HH:mm"))
 }
-internal data class MedicationSchedule(val mode:String,val daysMask:Int,val slots:List<MedicationSlot>) {
+internal data class MedicationSchedule(val mode:String,val daysMask:Int,val slots:List<MedicationSlot>,val remind:Boolean=false,val confirm:Boolean=false) {
     fun matches(day:LocalDate):Boolean = when(mode) {
         "daily" -> true
         "weekly" -> daysMask and (1 shl (day.dayOfWeek.value-1)) != 0
@@ -33,6 +33,8 @@ internal object MedicationSchedules {
         require(plan.slots.size<=24 && plan.slots.map { it.minuteOfDay }.distinct().size==plan.slots.size)
         require(plan.slots.all { it.minuteOfDay in 0..1439 && it.dose.length<=1024 })
         require(plan.mode!="as_needed" || plan.slots.isEmpty())
+        require(!plan.remind || (plan.mode in setOf("daily","weekly") && plan.slots.isNotEmpty()))
+        require(!plan.confirm || plan.remind)
         return plan.copy(slots=plan.slots.sortedBy { it.minuteOfDay })
     }
     fun encode(plan:MedicationSchedule):String=Gson().toJson(validate(plan))
@@ -47,7 +49,7 @@ internal object MedicationSchedules {
         return validate(MedicationSchedule(mode,days,slots.map {
             val item=it.asJsonObject
             MedicationSlot(item.get("minuteOfDay").asInt,item.get("dose").asString)
-        }))
+        },root.get("remind")?.asBoolean ?: false,root.get("confirm")?.asBoolean ?: false))
     }
     fun parseTime(text:String):Int? {
         val match=Regex("""^([0-9]{1,2}):([0-9]{2})$""").matchEntire(text.trim()) ?: return null
