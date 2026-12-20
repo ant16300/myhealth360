@@ -55,4 +55,34 @@ internal object DocumentStore {
                 dao.addDocument(HealthDocument(title = name.trim().take(1024).ifBlank { "Медицинский документ" }, uri = uri.toString(), mimeType = mime, note = note))
             } catch (e: Exception) { file.delete(); throw e }
         }
+
+    const val manualLabMime = "text/plain"
+
+    /** Store explicitly entered text without a photograph. Replace the old copy only after the database update. */
+    suspend fun saveManualLab(context: Context, dao: HealthDao, previous: HealthDocument?, title: String, results: String): Long =
+        withContext(Dispatchers.IO + NonCancellable) {
+            val name = title.trim()
+            val note = results.trim()
+            require(name.isNotEmpty() && name.length <= 1024 && note.isNotEmpty() && note.length <= 100_000)
+            val authority = context.packageName + ".archive"
+            if (previous != null) {
+                val uri = Uri.parse(previous.uri)
+                require(previous.mimeType == manualLabMime && uri.scheme == "content" && uri.authority == authority)
+            }
+            val dir = File(context.filesDir, "restored_archive")
+            require(dir.isDirectory || dir.mkdirs()) { "Не удалось создать архив" }
+            val file = File(dir, UUID.randomUUID().toString() + ".txt")
+            val id = try {
+                file.writeText(name + "\n\n" + note, Charsets.UTF_8)
+                val uri = FileProvider.getUriForFile(context, authority, file)
+                val row = HealthDocument(id = previous?.id ?: 0L, title = name, uri = uri.toString(),
+                    mimeType = manualLabMime, addedAt = previous?.addedAt ?: System.currentTimeMillis(), note = note)
+                if (previous == null) dao.addDocument(row) else {
+                    check(dao.updateDocument(row) == 1) { "Запись уже удалена" }
+                    previous.id
+                }
+            } catch (e: Exception) { file.delete(); throw e }
+            if (previous != null) ArchiveBackup.deleteOwned(context, previous.uri)
+            id
+        }
 }
