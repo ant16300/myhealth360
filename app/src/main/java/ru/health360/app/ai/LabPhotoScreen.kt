@@ -6,9 +6,6 @@ import android.graphics.Canvas
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
-import android.net.Uri
-import android.os.Handler
-import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -23,12 +20,22 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import ru.health360.app.data.HealthDao
 import ru.health360.app.data.HealthDocument
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ru.health360.app.data.DocumentStore
 import com.googlecode.tesseract.android.TessBaseAPI
 import java.io.File
+
+// Limit native OCR to one job, including when a previous screen is being disposed.
+private val labOcrMutex = Mutex()
 
 @Composable
 fun LabPhotoScreen(dao: HealthDao) {
@@ -39,7 +46,6 @@ fun LabPhotoScreen(dao: HealthDao) {
     var saved by remember { mutableStateOf(false) }
     var verified by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
-    var selectedUri by remember { mutableStateOf<Uri?>(null) }
     var owner by remember { mutableStateOf<String?>(null) }
     var recognizedText by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("Выберите фотографию или скан лабораторного бланка.") }
@@ -59,68 +65,74 @@ fun LabPhotoScreen(dao: HealthDao) {
     var manualEditing by remember { mutableStateOf<HealthDocument?>(null) }
 
     fun recognize(file: File) {
+        if (busy) return
         busy = true
         status = "Распознаю текст на устройстве…"
-        Thread {
-            var api: TessBaseAPI? = null
-            var bitmap: android.graphics.Bitmap? = null
-            var ocrBitmap: android.graphics.Bitmap? = null
+        scope.launch {
             try {
-                val dataDir = File(context.filesDir, "tesseract")
-                val tessdataDir = File(dataDir, "tessdata")
-                if (!tessdataDir.exists() && !tessdataDir.mkdirs()) {
-                    throw IllegalStateException("Не удалось создать каталог языковой модели")
+                val result = withContext(Dispatchers.IO) {
+                    labOcrMutex.withLock {
+                        currentCoroutineContext().ensureActive()
+                        var api: TessBaseAPI? = null
+                        var bitmap: Bitmap? = null
+                        var ocrBitmap: Bitmap? = null
+                        try {
+                            val dataDir = File(context.filesDir, "tesseract")
+                            val tessdataDir = File(dataDir, "tessdata")
+                            OcrAssets.install(context.applicationContext, tessdataDir)
+                            currentCoroutineContext().ensureActive()
+                            val oriented = BitmapFactory.decodeFile(file.absolutePath)
+                                ?: error("Не удалось прочитать проверенное фото")
+                            bitmap = oriented
+                            val preparedBitmap = prepareForOcr(oriented)
+                            ocrBitmap = preparedBitmap
+                            val tess = TessBaseAPI()
+                            api = tess
+                            check(tess.init(dataDir.absolutePath, "rus+eng", TessBaseAPI.OEM_LSTM_ONLY))
+                            tess.setVariable("preserve_interword_spaces", "1")
+                            val modes = listOf(
+                                TessBaseAPI.PageSegMode.PSM_AUTO,
+                                TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK,
+                                TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT
+                            )
+                            val candidates = modes.map { mode ->
+                                // A native call cannot be interrupted safely. Stop at the next
+                                // boundary and never publish results to a disposed screen.
+                                currentCoroutineContext().ensureActive()
+                                tess.setPageSegMode(mode)
+                                tess.setImage(preparedBitmap)
+                                tess.getUTF8Text()?.trim().orEmpty()
+                            }
+                            currentCoroutineContext().ensureActive()
+                            candidates.maxByOrNull { text ->
+                                text.length + text.count { it.isDigit() } * 3 + text.count { it.isLetter() }
+                            }.orEmpty()
+                        } finally {
+                            runCatching { api?.recycle() }
+                            runCatching { ocrBitmap?.recycle() }
+                            runCatching { bitmap?.recycle() }
+                        }
+                    }
                 }
-                OcrAssets.install(context, tessdataDir)
-                val oriented = BitmapFactory.decodeFile(file.absolutePath) ?: error("Не удалось прочитать проверенное фото")
-                bitmap = oriented
-                val preparedBitmap = prepareForOcr(oriented)
-                ocrBitmap = preparedBitmap
-                val tess = TessBaseAPI()
-                api = tess
-                if (!tess.init(dataDir.absolutePath, "rus+eng", TessBaseAPI.OEM_LSTM_ONLY)) {
-                    throw IllegalStateException("Не удалось запустить русское распознавание")
-                }
-                tess.setVariable("preserve_interword_spaces", "1")
-                val modes = listOf(
-                    TessBaseAPI.PageSegMode.PSM_AUTO,
-                    TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK,
-                    TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT
-                )
-                val candidates = modes.map { mode ->
-                    tess.setPageSegMode(mode)
-                    tess.setImage(preparedBitmap)
-                    tess.getUTF8Text()?.trim().orEmpty()
-                }
-                val result = candidates.maxByOrNull { text ->
-                    text.length + text.count { it.isDigit() } * 3 + text.count { it.isLetter() }
-                }.orEmpty()
-                Handler(Looper.getMainLooper()).post {
-                    privacyWarning = LabPhotoPrivacy.sensitiveText(result)
-                    recognizedText = if (privacyWarning) "" else result
-                    parsed = if (privacyWarning) emptyList() else parseLabMarkers(result)
-                    saved = false
-                    if (privacyWarning) { file.delete(); reviewedFile = null }
-                    status = if (privacyWarning) "В тексте возможны лишние персональные данные. Обрежьте фото иначе или введите результаты вручную. Ничего не сохранено." else if (result.isBlank()) "Текст не найден. Попробуйте фото без бликов, строго сверху и в хорошем фокусе."
+                privacyWarning = LabPhotoPrivacy.sensitiveText(result)
+                recognizedText = if (privacyWarning) "" else result
+                parsed = if (privacyWarning) emptyList() else parseLabMarkers(result)
+                saved = false
+                if (privacyWarning) { file.delete(); reviewedFile = null }
+                status = if (privacyWarning) "В тексте возможны лишние персональные данные. Обрежьте фото иначе или введите результаты вручную. Ничего не сохранено." else if (result.isBlank()) "Текст не найден. Попробуйте фото без бликов, строго сверху и в хорошем фокусе."
                     else "Распознавание завершено. Обязательно сверьте цифры, запятые, единицы и референсы с оригиналом."
-                    busy = false
-                }
-            } catch (error: Exception) {
-                Handler(Looper.getMainLooper()).post {
-                    status = "Ошибка: " + (error.localizedMessage ?: "не удалось распознать документ")
-                    busy = false
-                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                status = "Не удалось распознать документ. Выберите другое фото или введите результаты вручную."
             } finally {
-                runCatching { api?.recycle() }
-                runCatching { ocrBitmap?.recycle() }
-                runCatching { bitmap?.recycle() }
+                busy = false
             }
-        }.start()
+        }
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            selectedUri = uri
             owner = null
             recognizedText = ""
             parsed = emptyList()
@@ -131,12 +143,15 @@ fun LabPhotoScreen(dao: HealthDao) {
             reviewedFile = null
             busy = true
             scope.launch {
+                var decoded: Bitmap? = null
                 try {
-                    reviewBitmap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { LabPhotoPrivacy.decode(context, uri) }
+                    withContext(Dispatchers.IO) { decoded = LabPhotoPrivacy.decode(context, uri) }
+                    reviewBitmap = requireNotNull(decoded)
+                    decoded = null // ownership transferred to the preview
                     status = "Проверьте фото перед распознаванием."
-                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                } catch (e: CancellationException) { throw e }
                 catch (_: Exception) { status = "Не удалось открыть фото. Выберите другое или введите вручную." }
-                finally { busy = false }
+                finally { decoded?.recycle(); busy = false }
             }
         }
     }
@@ -270,12 +285,10 @@ fun LabPhotoScreen(dao: HealthDao) {
             askOwner=true
         },onManual={
             reviewBitmap=null
-            selectedUri=null
             manualEditing=null
             manualOpen=true
         },onCancel={
             reviewBitmap=null
-            selectedUri=null
             status="Выберите другое фото или введите вручную."
         })
     }

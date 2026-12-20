@@ -78,9 +78,11 @@ internal fun LabPhotoReview(bitmap:Bitmap,onApprove:(File)->Unit,onManual:()->Un
             scope.launch {
                 var file:File?=null
                 try {
-                    file=withContext(Dispatchers.IO){
+                    // Keep the temporary file reachable for finally even if cancellation
+                    // happens while withContext returns to the main dispatcher.
+                    withContext(Dispatchers.IO){
                         val cropped=LabPhotoPrivacy.crop(bitmap,left,top,right,bottom)
-                        try{LabPhotoPrivacy.sanitized(context,cropped)}finally{if(cropped!==bitmap)cropped.recycle()}
+                        try{file=LabPhotoPrivacy.sanitized(context,cropped)}finally{if(cropped!==bitmap)cropped.recycle()}
                     }
                     onApprove(requireNotNull(file))
                     file=null
