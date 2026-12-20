@@ -3,14 +3,32 @@ set -euo pipefail
 package=ru.health360.app
 root="$(mktemp -d)"
 trap 'rm -rf "$root"' EXIT
+# This script is destructive ONLY on the disposable CI emulator. Never clear a user's diary.
+test "${GITHUB_ACTIONS:-}" = true
+test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1
+# A previous emulator snapshot/test installation must not be mistaken for a fresh installation.
+for p in "$package.test" "$package"; do
+    if adb shell pm path "$p" | grep -q '^package:'; then
+        adb uninstall "$p"
+    fi
+    if adb shell pm path "$p" | grep -q '^package:'; then
+        echo "Unexpected existing package: $p" >&2
+        exit 1
+    fi
+done
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb install --no-incremental app/build/outputs/apk/debug/app-debug.apk
 adb install -t --no-incremental app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+# Record only existence/size information of synthetic files, never key contents.
+adb shell run-as "$package" sh -c 'ls -ld databases no_backup no_backup/diary-db 2>/dev/null || true' || true
 source ci/offline-test-network.sh
 disable_test_network
 adb shell am instrument -w -e class ru.health360.app.CleanInstallFixtureTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/seed.log"
-grep -F 'OK (1 test)' "$root/seed.log"
+if ! grep -F 'OK (1 test)' "$root/seed.log"; then
+    adb shell run-as "$package" ls -la databases no_backup/diary-db || true
+    exit 1
+fi
 
 # Verify the new full-archive backup on the candidate only.
 adb shell am instrument -w -e class ru.health360.app.ArchiveRestoreTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/archive.log"
