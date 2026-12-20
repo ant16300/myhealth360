@@ -303,76 +303,47 @@ class MainActivity : ComponentActivity() {
             finally { backupBusy = false }
         }
     }
-    val exportCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
-        if (uri != null) scope.launch {
-            runCatching {
-                val rows = dao.exportMeasurements().sortedBy { it.measuredAt }
-                val csv = buildString {
-                    append("Дата и время;Показатель;Значение 1;Значение 2;Единица;Заметка\r\n")
-                    rows.forEach { row ->
-                        val fields = listOf(dateTime(row.measuredAt), row.type, fmt(row.value1), row.value2?.let(::fmt).orEmpty(), row.unit, row.note)
-                        append(fields.mapIndexed { i, field -> CsvFields.escape(field, spreadsheetSafe = i !in 2..3) }.joinToString(";")).append("\r\n")
-                    }
-                }
-                context.contentResolver.openOutputStream(uri)?.use { output ->
-                    output.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
-                    output.write(csv.toByteArray(Charsets.UTF_8))
-                } ?: error("Не удалось записать CSV")
-                Toast.makeText(context, "CSV-файл сохранён (${rows.size} записей)", Toast.LENGTH_LONG).show()
-            }.onFailure { Toast.makeText(context, "Ошибка CSV: ${it.message}", Toast.LENGTH_LONG).show() }
-        }
-    }
-    var reportDays by remember { mutableIntStateOf(30) }
-    var reportIncludeMeds by remember { mutableStateOf(true) }
-    var reportOptions by remember { mutableStateOf(false) }
+    var reportDays by rememberSaveable { mutableIntStateOf(30) }
+    var reportIncludeMeds by rememberSaveable { mutableStateOf(true) }
+    var reportOptions by rememberSaveable { mutableStateOf(false) }
     var reportBusy by remember { mutableStateOf(false) }
-    var reportFormat by remember { mutableStateOf("PDF") }
-    val exportXlsx = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) { uri ->
-        if (uri != null && !reportBusy) scope.launch {
+    var reportFormat by rememberSaveable { mutableStateOf("PDF") }
+    var readyReport by remember { mutableStateOf<PreparedReport?>(null) }
+    var previewReport by remember { mutableStateOf(false) }
+    val saveReport = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val uri = result.data?.data
+        val report = readyReport
+        if (result.resultCode == android.app.Activity.RESULT_OK && uri != null && report != null && !reportBusy) {
             reportBusy = true
-            try {
-                val snapshot = dao.snapshotBackup()
-                val days = reportDays
-                val includeMeds = reportIncludeMeds
-                val now = System.currentTimeMillis()
-                withContext(Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
-                        XlsxReport.write(snapshot, days, now, includeMeds, java.time.ZoneId.systemDefault(), out)
-                    } ?: error("Не удалось записать Excel")
-                }
-                Toast.makeText(context, "Файл Excel сохранён", Toast.LENGTH_SHORT).show()
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (_: Exception) { Toast.makeText(context, "Не удалось создать файл Excel", Toast.LENGTH_LONG).show() }
-            finally { reportBusy = false }
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        val out=context.contentResolver.openOutputStream(uri,"wt") ?: error("Файл недоступен")
+                        out.use { output -> report.file.inputStream().use { it.copyTo(output) } }
+                    }
+                    Toast.makeText(context,"Отчёт сохранён",Toast.LENGTH_SHORT).show()
+                } catch(e:kotlinx.coroutines.CancellationException){throw e}
+                catch(_:Exception){Toast.makeText(context,"Не удалось сохранить отчёт",Toast.LENGTH_LONG).show()}
+                finally {reportBusy=false}
+            }
         }
     }
-    val exportPdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
-        if (uri != null && !reportBusy) scope.launch {
-            reportBusy = true
+    fun prepareReport(format:ReportFormat,days:Int,includeMeds:Boolean) {
+        if(reportBusy)return
+        reportBusy=true
+        scope.launch {
             try {
-                val snapshot = dao.snapshotBackup()
-                val now = System.currentTimeMillis()
-                val days = reportDays
-                val includeMeds = reportIncludeMeds
-                withContext(Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
-                        CompactDoctorPdf.write(context, snapshot, days, now, includeMeds, java.time.ZoneId.systemDefault(), out)
-                    } ?: error("Не удалось записать PDF")
+                val snapshot=dao.snapshotBackup()
+                val report=withContext(Dispatchers.IO) {
+                    ReportPreparation.create(context,snapshot,days,System.currentTimeMillis(),includeMeds,format,java.time.ZoneId.systemDefault())
                 }
-                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "application/pdf"
-                    putExtra(Intent.EXTRA_STREAM, uri)
-                    putExtra(Intent.EXTRA_SUBJECT, "Медицинский отчёт")
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    clipData = android.content.ClipData.newRawUri("Медицинский отчёт", uri)
-                }
-                runCatching { context.startActivity(Intent.createChooser(shareIntent, "Отправить отчёт врачу")) }
-                Toast.makeText(context, "PDF сохранён", Toast.LENGTH_SHORT).show()
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) { Toast.makeText(context, "Ошибка PDF: ${e.message}", Toast.LENGTH_LONG).show() }
-            finally { reportBusy = false }
+                readyReport=report
+            } catch(e:kotlinx.coroutines.CancellationException){throw e}
+            catch(_:Exception){Toast.makeText(context,"Не удалось сформировать отчёт",Toast.LENGTH_LONG).show()}
+            finally {reportBusy=false}
         }
     }
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { ReportPreparation.prune(context) } }
     val importBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             backupBusy = true
@@ -493,7 +464,7 @@ class MainActivity : ComponentActivity() {
                 1 -> MeasurementsScreen(measurements, onAdd = { records -> dao.saveMeasurements(records) }, onDelete = { item -> scope.launch { dao.deleteMeasurement(item) } })
                 2 -> MedicinesScreen(medicines, intakes, onSave = { scope.launch { dao.saveMedicine(it) } }, onDelete = { scope.launch { dao.deleteMedicine(it) } }, onToggle = { scope.launch { dao.saveMedicine(it.copy(active = !it.active)) } }, onTake = { med -> scope.launch { dao.addIntake(MedicationIntake(medicineId = med.id, medicineName = med.name, dose = med.dose)) } })
                 3 -> RemindersScreen(reminders, notificationsEnabled = notificationsEnabled, onRequestNotifications = requestNotifications, onSave = { scope.launch { dao.saveReminder(it) } }, onDelete = { id -> scope.launch { dao.deleteReminder(id); ReminderScheduler.cancel(context, id) } }, onToggle = { scope.launch { dao.saveReminder(it.copy(enabled = !it.enabled)) } })
-                4 -> AnalyticsScreen(measurements, intakes, dao, onPdf = { days -> if (!reportBusy) { reportDays = days; reportFormat = "PDF"; reportOptions = true } }, onCsv = { exportCsv.launch("health360-measurements.csv") })
+                4 -> AnalyticsScreen(measurements, intakes, dao, onPdf = { days -> if (!reportBusy) { reportDays = days; reportFormat = "PDF"; reportOptions = true } }, onCsv = { if (!reportBusy) { reportDays = 0; reportFormat = "CSV"; reportOptions = true } })
                 5 -> ArchiveScreen(documents, busy = documentBusy || backupBusy, onAdd = { addDocument.launch(arrayOf("application/pdf", "image/*")) }, onOpen = { doc -> runCatching {
                     val uri = Uri.parse(doc.uri)
                     require(uri.scheme == "content")
@@ -584,22 +555,51 @@ class MainActivity : ComponentActivity() {
                 }
                 Text("Формат отчёта")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("PDF", "Excel").forEach { format ->
+                    listOf("PDF", "Excel", "CSV").forEach { format ->
                         FilterChip(selected = reportFormat == format, onClick = { reportFormat = format }, label = { Text(format) })
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(reportIncludeMeds, { reportIncludeMeds = it })
+                    Checkbox(reportIncludeMeds && reportFormat != "CSV", { reportIncludeMeds = it }, enabled = reportFormat != "CSV")
                     Text("Включить текущий список препаратов")
                 }
                 Text("В отчёте будут измерения и заметки за выбранный период. Журнал приёма, фото и документы архива не включаются. Файл не зашифрован — передавайте его только выбранному получателю.", style = MaterialTheme.typography.bodySmall, color = Muted)
             } },
             confirmButton = { TextButton(onClick = {
                 reportOptions = false
-                if (reportFormat == "Excel") exportXlsx.launch("moe-zdorovie-report.xlsx")
-                else exportPdf.launch("moe-zdorovie-report.pdf")
-            }) { Text("Сохранить отчёт") } },
+                val format=ReportFormat.entries.first { it.label==reportFormat }
+                prepareReport(format,reportDays,reportIncludeMeds && format!=ReportFormat.CSV)
+            }) { Text("Сформировать отчёт") } },
             dismissButton = { TextButton(onClick = { reportOptions = false }) { Text("Отмена") } })
+    }
+    if(reportBusy && readyReport==null) {
+        AlertDialog(onDismissRequest={},title={Text("Подготовка отчёта")},text={LinearProgressIndicator(Modifier.fillMaxWidth())},confirmButton={})
+    }
+    readyReport?.let { report ->
+        if(previewReport && report.format==ReportFormat.PDF) PdfPreview(report){previewReport=false}
+        else ReportReadyDialog(report,reportBusy,
+            onView={
+                if(report.format==ReportFormat.PDF)previewReport=true
+                else runCatching {report.openExternal(context)}.onFailure {
+                    Toast.makeText(context,"Нет подходящего просмотрщика. Сохраните или отправьте файл.",Toast.LENGTH_LONG).show()
+                }
+            },
+            onShare={runCatching{report.share(context)}.onFailure{Toast.makeText(context,"Не удалось открыть меню отправки",Toast.LENGTH_LONG).show()}},
+            onPrint={
+                if(report.format==ReportFormat.PDF)runCatching{report.print(context)}.onFailure{
+                    Toast.makeText(context,"Печать недоступна. Сохраните или отправьте PDF.",Toast.LENGTH_LONG).show()
+                }
+                else prepareReport(ReportFormat.PDF,reportDays,reportIncludeMeds)
+            },
+            onSave={
+                val intent=Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type=report.format.mime
+                    putExtra(Intent.EXTRA_TITLE,report.name)
+                }
+                runCatching{saveReport.launch(intent)}.onFailure{Toast.makeText(context,"Не удалось открыть окно сохранения",Toast.LENGTH_LONG).show()}
+            },
+            onClose={if(!reportBusy){readyReport=null;previewReport=false}})
     }
     passwordMode?.let { mode ->
         var password by remember(mode) { mutableStateOf("") }
