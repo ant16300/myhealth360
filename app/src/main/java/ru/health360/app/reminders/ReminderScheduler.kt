@@ -1,45 +1,116 @@
 package ru.health360.app.reminders
 
 import android.app.AlarmManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.Build
+import android.net.Uri
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import androidx.room.Room
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import ru.health360.app.MainActivity
+import ru.health360.app.R
 import ru.health360.app.data.HealthDatabase
 import ru.health360.app.data.Reminder
 import java.time.ZonedDateTime
 
 object ReminderScheduler {
+    internal const val SNOOZE = "ru.health360.app.REMINDER_SNOOZE"
+    internal const val SNOOZED = "ru.health360.app.REMINDER_SNOOZED"
+    internal const val SKIP = "ru.health360.app.REMINDER_SKIP"
+    private const val CHANNEL = "health360_reminders"
+    private const val EXTRA_OCCURRENCE = "occurrence"
+    private fun alarm(context: Context) = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+    private fun manager(context: Context) = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    private fun regular(context: Context, id: Long): Intent =
+        Intent(context, ReminderReceiver::class.java).putExtra("id", id)
+    private fun actionIntent(context: Context, id: Long, occurrence: Long, action: String): Intent =
+        Intent(context, ReminderReceiver::class.java).setAction(action)
+            .setData(Uri.parse("health360://reminder/$id/$occurrence/$action"))
+            .putExtra("id", id).putExtra(EXTRA_OCCURRENCE, occurrence)
+
     fun scheduleAll(context: Context, reminders: List<Reminder>) {
         reminders.forEach { reminder ->
-            cancel(context, reminder.id)
+            cancelRegular(context, reminder.id)
             if (reminder.enabled) scheduleNext(context, reminder)
         }
     }
-    fun cancel(context: Context, id: Long) {
-        val intent = Intent(context, ReminderReceiver::class.java).putExtra("id", id)
-        val pending = PendingIntent.getBroadcast(context, id.toInt(), intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).cancel(pending)
+
+    private fun cancelRegular(context: Context, id: Long) {
+        val pending = PendingIntent.getBroadcast(context, id.toInt(), regular(context, id),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)
+        if (pending != null) { alarm(context).cancel(pending); pending.cancel() }
     }
+
+    fun cancel(context: Context, id: Long) {
+        cancelRegular(context, id)
+        manager(context).cancel(id.toInt())
+        // Snoozed deliveries recheck the current enabled DB record before displaying.
+    }
+
     fun scheduleNext(context: Context, reminder: Reminder) {
         if (!reminder.enabled) return
         val target = ReminderDates.next(ZonedDateTime.now(), reminder.hour, reminder.minute, reminder.weekdaysMask, reminder.monthDay) ?: return
-        val intent = Intent(context, ReminderReceiver::class.java).apply {
-            putExtra("id", reminder.id); putExtra("title", reminder.title); putExtra("details", reminder.details)
-            putExtra("hour", reminder.hour); putExtra("minute", reminder.minute); putExtra("mask", reminder.weekdaysMask)
+        val occurrence = target.toInstant().toEpochMilli()
+        val intent = regular(context, reminder.id).apply {
+            putExtra("hour", reminder.hour)
+            putExtra("minute", reminder.minute)
+            putExtra(EXTRA_OCCURRENCE, occurrence)
         }
-        val pending = PendingIntent.getBroadcast(context, reminder.id.toInt(), intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target.toInstant().toEpochMilli(), pending)
+        val pending = PendingIntent.getBroadcast(context, reminder.id.toInt(), intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        alarm(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, occurrence, pending)
+    }
+
+    internal fun snooze(context: Context, reminder: Reminder, occurrence: Long) {
+        if (!reminder.enabled || occurrence <= 0L) return
+        val intent = actionIntent(context, reminder.id, occurrence, SNOOZED)
+            .putExtra("hour", reminder.hour).putExtra("minute", reminder.minute)
+        val pending = PendingIntent.getBroadcast(context, 0, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        alarm(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + 15 * 60_000L, pending)
+        manager(context).cancel(reminder.id.toInt())
+    }
+
+    internal fun skip(context: Context, id: Long, occurrence: Long) {
+        val pending = PendingIntent.getBroadcast(context, 0, actionIntent(context, id, occurrence, SNOOZED),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)
+        if (pending != null) { alarm(context).cancel(pending); pending.cancel() }
+        manager(context).cancel(id.toInt())
+    }
+
+    internal fun occurrence(intent: Intent): Long = intent.getLongExtra(EXTRA_OCCURRENCE, 0L)
+
+    internal fun show(context: Context, reminder: Reminder, occurrence: Long) {
+        manager(context).createNotificationChannel(NotificationChannel(CHANNEL, "Напоминания", NotificationManager.IMPORTANCE_DEFAULT))
+        val publicVersion = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_notification_health).setContentTitle("Моё здоровье")
+            .setContentText("Напоминание").build()
+        val openIntent = Intent(context, MainActivity::class.java).setAction(ReminderRoute.OPEN_ACTION)
+            .setData(Uri.parse("health360://reminder/${reminder.id}/$occurrence"))
+            .putExtra(ReminderRoute.EXTRA_ID, reminder.id)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val open = PendingIntent.getActivity(context, 0, openIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val later = PendingIntent.getBroadcast(context, 0, actionIntent(context, reminder.id, occurrence, SNOOZE),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val skip = PendingIntent.getBroadcast(context, 0, actionIntent(context, reminder.id, occurrence, SKIP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val label = if (ReminderRoute.measurementType(ReminderRoute.action(reminder)) != null) "Записать" else "Открыть"
+        val notification = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_notification_health).setContentTitle(reminder.title)
+            .setContentText(reminder.details.ifBlank { "Пора выполнить запланированное действие" })
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(publicVersion)
+            .setContentIntent(open).setAutoCancel(true)
+            .addAction(0, label, open).addAction(0, "Через 15 мин", later).addAction(0, "Пропустить", skip)
+            .build()
+        try { NotificationManagerCompat.from(context).notify(reminder.id.toInt(), notification) }
+        catch (_: SecurityException) { }
     }
 }
 
@@ -50,30 +121,32 @@ class ReminderReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                // Always use the current DB entry, not stale extras from an old alarm.
+                val occurrence = ReminderScheduler.occurrence(intent)
+                if (intent.action == ReminderScheduler.SKIP) {
+                    ReminderScheduler.skip(context, id, occurrence)
+                    return@launch
+                }
                 val reminder = HealthDatabase.get(context).dao().reminderById(id) ?: return@launch
                 if (!reminder.enabled) return@launch
-                val now = ZonedDateTime.now()
-                if (ReminderDates.matchesDay(now, reminder.weekdaysMask, reminder.monthDay) &&
-                    reminder.hour == intent.getIntExtra("hour", -1) &&
-                    reminder.minute == intent.getIntExtra("minute", -1)) {
-                    val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                    manager.createNotificationChannel(NotificationChannel("health360_reminders", "Напоминания", NotificationManager.IMPORTANCE_DEFAULT))
-                    val publicVersion = NotificationCompat.Builder(context, "health360_reminders")
-                        .setSmallIcon(ru.health360.app.R.drawable.ic_notification_health).setContentTitle("Моё здоровье")
-                        .setContentText("Напоминание").build()
-                    val open = PendingIntent.getActivity(context, 0,
-                        Intent(context, ru.health360.app.MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-                    val notification = NotificationCompat.Builder(context, "health360_reminders")
-                        .setSmallIcon(ru.health360.app.R.drawable.ic_notification_health).setContentTitle(reminder.title)
-                        .setContentText(reminder.details.ifBlank { "Пора выполнить запланированное действие" })
-                        .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(publicVersion)
-                        .setContentIntent(open).setAutoCancel(true).build()
-                    try { NotificationManagerCompat.from(context).notify(id.toInt(), notification) } catch (_: SecurityException) { }
+                when (intent.action) {
+                    ReminderScheduler.SNOOZE -> ReminderScheduler.snooze(context, reminder, occurrence)
+                    ReminderScheduler.SNOOZED -> {
+                        if (reminder.hour == intent.getIntExtra("hour", -1) &&
+                            reminder.minute == intent.getIntExtra("minute", -1))
+                            ReminderScheduler.show(context, reminder, occurrence)
+                    }
+                    null -> {
+                        val now = ZonedDateTime.now()
+                        if (ReminderDates.matchesDay(now, reminder.weekdaysMask, reminder.monthDay) &&
+                            reminder.hour == intent.getIntExtra("hour", -1) &&
+                            reminder.minute == intent.getIntExtra("minute", -1)) {
+                            ReminderScheduler.show(context, reminder, occurrence.takeIf { it > 0L } ?: System.currentTimeMillis())
+                        }
+                        ReminderScheduler.scheduleNext(context, reminder)
+                    }
                 }
-                ReminderScheduler.scheduleNext(context, reminder)
             } catch (_: Exception) {
-                // Opening the diary may fail; do not crash the receiver or invent reminders.
+                // Do not crash the receiver or invent records on a storage/permission failure.
             } finally { pending.finish() }
         }
     }
@@ -88,7 +161,7 @@ class BootReceiver : BroadcastReceiver() {
                 val reminders = HealthDatabase.get(context).dao().exportReminders()
                 ReminderScheduler.scheduleAll(context, reminders)
             } catch (_: Exception) {
-                // Opening the diary may fail; do not crash the receiver or invent reminders.
+                // A failed database open must never trigger guessed reminders.
             } finally { pending.finish() }
         }
     }
