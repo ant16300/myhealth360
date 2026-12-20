@@ -62,7 +62,7 @@ jobs:
             adb shell am instrument -w -e class ru.health360.app.UiNavigationSmokeTest ru.health360.app.test/androidx.test.runner.AndroidJUnitRunner > ui-test.log
             cat ui-test.log
             bash ci/collect-ui-review.sh
-            grep -F 'OK (2 tests)' ui-test.log
+            grep -F 'OK (3 tests)' ui-test.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:

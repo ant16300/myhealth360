@@ -148,6 +148,49 @@ class UiNavigationSmokeTest {
         visible("Главная")
     }
 
+    @Test fun homeSummaryCardsNavigateFromDifferentPartsOfTheirSurface() {
+        fun startHome() {
+            context.startActivity(Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+            visible("ВАШЕ ЗДОРОВЬЕ")
+        }
+        fun cardBounds(label: String): Rect {
+            val selector = By.res("home-stat-$label")
+            // At large font sizes a summary card can be below the fold.
+            repeat(5) {
+                try {
+                    val node = device.wait(Until.findObject(selector), 2_000)
+                    if (node != null && node.isClickable) {
+                        val bounds = node.visibleBounds
+                        if (bounds.width() >= 80 && bounds.height() >= 80 &&
+                            bounds.top > 0 && bounds.bottom < device.displayHeight - 100)
+                            return bounds
+                    }
+                } catch (_: androidx.test.uiautomator.StaleObjectException) {
+                    // Reacquire below rather than using a replaced node.
+                }
+                device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 4,
+                    device.displayWidth / 2, device.displayHeight * 2 / 5, 22)
+                device.waitForIdle(2_000)
+            }
+            throw AssertionError("Summary card not accessible: $label")
+        }
+        val destinations = listOf("Записи" to "Добавить измерение",
+            "Препараты" to "Добавить препарат", "Напоминания" to "Создать напоминание")
+        for ((label, destination) in destinations) {
+            // Different interior points represent the icon area, number, and label.
+            for ((xFraction, yFraction) in listOf(.25f to .25f, .5f to .5f, .75f to .75f)) {
+                startHome()
+                val bounds = cardBounds(label)
+                assertTrue(device.click(bounds.left + (bounds.width() * xFraction).toInt(),
+                    bounds.top + (bounds.height() * yFraction).toInt()))
+                visible(destination)
+                tap("Главная")
+                visible("ВАШЕ ЗДОРОВЬЕ")
+            }
+        }
+    }
+
     @Test fun overlappingNotificationRoutesPreserveActiveDialogAndDoNotCreateRecords() {
         val dao=HealthDatabase.get(context).dao()
         val time=ZonedDateTime.now().minusMinutes(1).withSecond(0).withNano(0)
