@@ -56,6 +56,7 @@ import ru.health360.app.updates.UpdateChecker
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import ru.health360.app.reminders.ReminderScheduler
 import ru.health360.app.reminders.ReminderRoute
+import ru.health360.app.reminders.MedicationAlarm
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -69,10 +70,13 @@ private val Muted: Color @Composable get() = MaterialTheme.colorScheme.onSurface
 
 class MainActivity : ComponentActivity() {
     private var requestedReminderId by mutableLongStateOf(0L)
+    private var requestedMedicationOccurrence by mutableLongStateOf(0L)
 
     private fun readReminderIntent(intent: Intent?) {
         if (intent?.action == ReminderRoute.OPEN_ACTION) {
             requestedReminderId = intent.getLongExtra(ReminderRoute.EXTRA_ID, 0L).coerceAtLeast(0L)
+        } else if (intent?.action == MedicationAlarm.OPEN) {
+            requestedMedicationOccurrence = intent.getLongExtra(MedicationAlarm.OCCURRENCE, 0L).coerceAtLeast(0L)
         }
     }
 
@@ -84,13 +88,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putLong("pending_reminder_id", requestedReminderId)
+        outState.putLong("pending_medication_occurrence", requestedMedicationOccurrence)
         super.onSaveInstanceState(outState)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) readReminderIntent(intent)
-        else requestedReminderId = savedInstanceState.getLong("pending_reminder_id", 0L)
+        else {
+            requestedReminderId = savedInstanceState.getLong("pending_reminder_id", 0L)
+            requestedMedicationOccurrence = savedInstanceState.getLong("pending_medication_occurrence", 0L)
+        }
         // Discard the experimental lock settings; opening the diary never requires app authentication.
         getSharedPreferences("privacy_options", MODE_PRIVATE).edit().clear().apply()
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
@@ -122,7 +130,8 @@ class MainActivity : ComponentActivity() {
                 }
                 val ready = dao
                 if (ready != null) HealthApp(ready, appearance, onAppearance = { appearance = it; prefs.edit().putString("mode", it).apply() },
-                    reminderRequest = requestedReminderId, onReminderConsumed = { requestedReminderId = 0L })
+                    reminderRequest = requestedReminderId, onReminderConsumed = { requestedReminderId = 0L },
+                    medicationRequest = requestedMedicationOccurrence, onMedicationConsumed = { requestedMedicationOccurrence = 0L })
                 else Surface(modifier = Modifier.fillMaxSize()) {
                     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                         if (failed) {
@@ -142,7 +151,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable private fun HealthApp(dao: HealthDao, appearance: String, onAppearance: (String) -> Unit,
-    reminderRequest: Long, onReminderConsumed: () -> Unit) {
+    reminderRequest: Long, onReminderConsumed: () -> Unit, medicationRequest: Long, onMedicationConsumed: () -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var requestedMeasurement by rememberSaveable { mutableStateOf<String?>(null) }
     var genericReminderId by rememberSaveable { mutableLongStateOf(0L) }
@@ -177,6 +186,25 @@ class MainActivity : ComponentActivity() {
     val intakes by dao.intakes().collectAsStateWithLifecycle(emptyList())
     val documents by dao.documents().collectAsStateWithLifecycle(emptyList())
     val context = androidx.compose.ui.platform.LocalContext.current
+    var medicationOccurrence by rememberSaveable { mutableLongStateOf(0L) }
+    var medicationEventBusy by remember { mutableStateOf(false) }
+    var medicationEventFailed by remember { mutableStateOf(false) }
+    LaunchedEffect(medicationRequest,requestedMeasurement,medicationEventBusy) {
+        if(medicationRequest<=0L || requestedMeasurement!=null || medicationEventBusy)return@LaunchedEffect
+        val now=System.currentTimeMillis()
+        if(medicationRequest<=now && now-medicationRequest<=24*60*60_000L) {
+            val current=dao.exportMedicines()
+            if(MedicationEvents.at(current,medicationRequest,java.time.ZoneId.systemDefault()).entries.isNotEmpty()){
+                medicationOccurrence=medicationRequest
+                medicationEventFailed=false
+                tab=2
+            } else Toast.makeText(context,"Это напоминание больше не действует",Toast.LENGTH_SHORT).show()
+        }
+        onMedicationConsumed()
+    }
+    LaunchedEffect(medicines) {
+        withContext(Dispatchers.IO) { MedicationAlarm.reschedule(context,dao.exportMedicines()) }
+    }
     val packageInfo = remember { context.packageManager.getPackageInfo(context.packageName, 0) }
     val legacyModelPrefs = remember { context.getSharedPreferences("legacy_model_notice", android.content.Context.MODE_PRIVATE) }
     var legacyModelBytes by remember { mutableStateOf<Long?>(null) }
@@ -543,6 +571,31 @@ class MainActivity : ComponentActivity() {
             legacyModelOffer = false
             legacyModelError = false
         })
+    }
+    if(medicationOccurrence>0L) {
+        val occurrence=medicationOccurrence
+        val event=remember(medicines,occurrence) { MedicationEvents.at(medicines,occurrence,java.time.ZoneId.systemDefault()) }
+        val confirmed=intakes.filter{it.scheduledOccurrence==occurrence}.map{it.medicineId}.toSet()
+        if(event.entries.isNotEmpty())MedicationEventDialog(event,confirmed,medicationEventBusy,medicationEventFailed,
+            onConfirm={chosen ->
+                if(!medicationEventBusy){
+                    medicationEventBusy=true
+                    medicationEventFailed=false
+                    scope.launch {
+                        try {
+                            val count=dao.confirmMedicationEvent(occurrence,chosen,java.time.ZoneId.systemDefault())
+                            if(count>0)Toast.makeText(context,"Приём отмечен",Toast.LENGTH_SHORT).show()
+                            else Toast.makeText(context,"Нет новых отметок для сохранения",Toast.LENGTH_SHORT).show()
+                            MedicationAlarm.dismiss(context,occurrence)
+                            medicationOccurrence=0L
+                        } catch(e:kotlinx.coroutines.CancellationException){throw e}
+                        catch(_:Exception){medicationEventFailed=true}
+                        finally{medicationEventBusy=false}
+                    }
+                }
+            },
+            onLater={MedicationAlarm.snooze(context,occurrence);medicationOccurrence=0L},
+            onDismiss={medicationOccurrence=0L})
     }
     if (reportOptions) {
         AlertDialog(onDismissRequest = { reportOptions = false }, title = { Text("Отчёт для врача") },
@@ -917,7 +970,7 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
         val takenToday = today.count { it.medicineId == item.id }
         Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
             Column(Modifier.padding(13.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(item.name, fontWeight = FontWeight.Bold); Text(item.dose.ifBlank { "Дозировка не указана" }, color = Mint); MedicationSchedules.decode(item.structuredSchedule)?.let { plan -> Text(plan.frequency(), color = Muted); plan.slots.forEach { slot -> Text("${slot.time} · ${slot.dose.ifBlank { "Доза не указана" }}", color = Muted) } }; if (item.schedule.isNotBlank()) Text("График: ${item.schedule}", color = Muted, fontSize = 11.sp); if (item.instructions.isNotBlank()) Text(item.instructions, color = Muted, fontSize = 12.sp) }; Switch(item.active, { onToggle(item) }); IconButton(onClick = { editing = item }) { Icon(Icons.Default.Edit, "Изменить препарат") }; IconButton(onClick = { deleting = item }) { Icon(Icons.Default.Delete, "Удалить") } }
+                Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(item.name, fontWeight = FontWeight.Bold); Text(item.dose.ifBlank { "Дозировка не указана" }, color = Mint); MedicationSchedules.decode(item.structuredSchedule)?.let { plan -> Text(plan.frequency(), color = Muted); Text(if(plan.remind) "Напоминания включены" else "Без напоминаний", color = Muted); plan.slots.forEach { slot -> Text("${slot.time} · ${slot.dose.ifBlank { "Доза не указана" }}", color = Muted) } }; if (item.schedule.isNotBlank()) Text("График: ${item.schedule}", color = Muted, fontSize = 11.sp); if (item.instructions.isNotBlank()) Text(item.instructions, color = Muted, fontSize = 12.sp) }; Switch(item.active, { onToggle(item) }); IconButton(onClick = { editing = item }) { Icon(Icons.Default.Edit, "Изменить препарат") }; IconButton(onClick = { deleting = item }) { Icon(Icons.Default.Delete, "Удалить") } }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text("Приёмов сегодня: $takenToday", color = Muted, fontSize = 11.sp, modifier = Modifier.weight(1f)); Button(onClick = { confirmingIntake = item }, enabled = item.active) { Icon(Icons.Default.Check, null); Spacer(Modifier.width(5.dp)); Text("Отметить приём") } }
             }
         }
