@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="ru_forms_records">
+        <item>%d запись</item>
+        <item>%d записи</item>
+        <item>%d записей</item>
+    </string-array>
+    <string-array name="ru_forms_measurements">
+        <item>%d измерение</item>
+        <item>%d измерения</item>
+        <item>%d измерений</item>
+    </string-array>
+    <string-array name="ru_forms_medicines">
+        <item>%d препарат</item>
+        <item>%d препарата</item>
+        <item>%d препаратов</item>
+    </string-array>
+    <string-array name="ru_forms_reminders">
+        <item>%d напоминание</item>
+        <item>%d напоминания</item>
+        <item>%d напоминаний</item>
+    </string-array>
+    <string-array name="ru_forms_documents">
+        <item>%d документ</item>
+        <item>%d документа</item>
+        <item>%d документов</item>
+    </string-array>
+    <string-array name="ru_forms_pages">
+        <item>%d страница</item>
+        <item>%d страницы</item>
+        <item>%d страниц</item>
+    </string-array>
+    <string-array name="ru_forms_days">
+        <item>%d день</item>
+        <item>%d дня</item>
+        <item>%d дней</item>
+    </string-array>
+    <string-array name="ru_forms_events">
+        <item>%d событие</item>
+        <item>%d события</item>
+        <item>%d событий</item>
+    </string-array>
+    <string-array name="ru_forms_intakes">
+        <item>%d приём</item>
+        <item>%d приёма</item>
+        <item>%d приёмов</item>
+    </string-array>
+    <string-array name="ru_forms_marks">
+        <item>%d отметка</item>
+        <item>%d отметки</item>
+        <item>%d отметок</item>
+    </string-array>
+    <string-array name="ru_forms_minutes_after">
+        <item>%d минуту</item>
+        <item>%d минуты</item>
+        <item>%d минут</item>
+    </string-array>
+    <string-array name="ru_forms_last_measurements">
+        <item>Последнее %d измерение</item>
+        <item>Последние %d измерения</item>
+        <item>Последние %d измерений</item>
+    </string-array>
+</resources>
