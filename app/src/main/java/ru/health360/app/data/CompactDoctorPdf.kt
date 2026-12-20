@@ -14,6 +14,7 @@ import android.text.TextPaint
 import android.text.style.StyleSpan
 import ru.health360.app.BackupPayload
 import ru.health360.app.R
+import ru.health360.app.RussianText
 import java.io.OutputStream
 import java.time.Instant
 import java.time.LocalDate
@@ -147,7 +148,7 @@ internal object CompactDoctorPdf {
             add(line("Сводка",col,11f,true))
             val bp = records.filter { it.type=="Давление" && it.unit=="мм рт. ст." && PersonalAnalytics.valid(it) }
             val pulse = records.filter { it.type=="Пульс" && it.unit=="уд/мин" && PersonalAnalytics.valid(it) }
-            add(line("Событий: ${events.size} · Измерений АД: ${bp.size}"))
+            add(line(RussianText.quantity(context, R.plurals.events, events.size) + " · " + RussianText.quantity(context, R.plurals.measurements, bp.size) + " АД"))
             if (bp.isNotEmpty()) {
                 add(line("${HealthValueFormat.vital(bp.map { it.value1 }.average())}/${HealthValueFormat.vital(bp.map { it.value2!! }.average())} мм рт. ст.",col,16f,true))
                 PressureStats.byTimeOfDay(bp,zone).forEach {
