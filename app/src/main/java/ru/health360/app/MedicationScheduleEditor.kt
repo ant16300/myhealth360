@@ -26,6 +26,9 @@ internal fun MedicationScheduleEditor(initial:Medicine?,onDismiss:()->Unit,onSav
     var times by rememberSaveable { mutableStateOf(ArrayList(existing?.slots?.map{it.time}.orEmpty())) }
     var doses by rememberSaveable { mutableStateOf(ArrayList(existing?.slots?.map{it.dose}.orEmpty())) }
     var invalid by rememberSaveable { mutableStateOf(false) }
+    var remind by rememberSaveable { mutableStateOf(existing?.remind ?: false) }
+    var confirm by rememberSaveable { mutableStateOf(existing?.confirm ?: false) }
+    val canRemind = mode in setOf("daily","weekly") && times.isNotEmpty()
     fun setTime(index:Int,value:String){times=ArrayList(times).apply{set(index,value.take(5))}}
     fun setDose(index:Int,value:String){doses=ArrayList(doses).apply{set(index,value.take(1024))}}
     val modes=listOf("daily" to "Ежедневно","weekly" to "По дням недели","as_needed" to "По необходимости","individual" to "Индивидуально")+
@@ -68,6 +71,17 @@ internal fun MedicationScheduleEditor(initial:Medicine?,onDismiss:()->Unit,onSav
                     Icon(Icons.Default.Add,null);Spacer(Modifier.width(6.dp));Text("Добавить время приёма")
                 }
             }
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Switch(checked=remind && canRemind,onCheckedChange={remind=it;if(!it)confirm=false},enabled=canRemind)
+                Spacer(Modifier.width(8.dp))
+                Text("Напоминать о приёме",modifier=Modifier.weight(1f))
+            }
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Switch(checked=confirm && remind && canRemind,onCheckedChange={confirm=it},enabled=remind && canRemind)
+                Spacer(Modifier.width(8.dp))
+                Text("Предлагать отметить приём после напоминания",modifier=Modifier.weight(1f))
+            }
+            Text("Для напоминания укажите время и ежедневный или недельный режим. Отметка приёма всегда добровольная.",style=MaterialTheme.typography.bodySmall)
             OutlinedTextField(legacy,{legacy=it.take(4096)},label={Text(if(mode=="legacy")"Прежняя схема приёма" else "Дополнительная схема")},modifier=Modifier.fillMaxWidth())
             OutlinedTextField(instructions,{instructions=it.take(4096)},label={Text("Комментарий")},modifier=Modifier.fillMaxWidth())
             if(invalid)Text("Проверьте время, повторяющиеся приёмы и выбранные дни.",color=MaterialTheme.colorScheme.error)
@@ -78,7 +92,7 @@ internal fun MedicationScheduleEditor(initial:Medicine?,onDismiss:()->Unit,onSav
                 val structured=if(mode=="legacy")null else MedicationSchedules.encode(MedicationSchedule(mode,days,
                     if(mode=="as_needed")emptyList() else times.mapIndexed{i,time->
                         MedicationSlot(requireNotNull(MedicationSchedules.parseTime(time)),doses[i].trim())
-                    }))
+                    },remind=remind && canRemind,confirm=confirm && remind && canRemind))
                 Medicine(id=initial?.id?:0L,name=name.trim(),dose=dose.trim(),instructions=instructions.trim(),active=initial?.active?:true,
                     schedule=legacy.trim(),structuredSchedule=structured)
             }
