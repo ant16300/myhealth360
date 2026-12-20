@@ -425,25 +425,25 @@ class MainActivity : ComponentActivity() {
                     selected = tab == 0,
                     onClick = { tab = 0; moreMenuExpanded = false },
                     icon = { Icon(Icons.Default.Home, contentDescription = "Главная") },
-                    label = { Text("Главная", maxLines = 1, softWrap = false, fontSize = 10.sp) }
+                    label = { Text("Главная", maxLines = 2, softWrap = true, fontSize = 11.sp) }
                 )
                 NavigationBarItem(
                     selected = tab == 1,
                     onClick = { tab = 1; moreMenuExpanded = false },
                     icon = { Icon(Icons.Default.Favorite, contentDescription = "Дневник") },
-                    label = { Text("Дневник", maxLines = 1, softWrap = false, fontSize = 10.sp) }
+                    label = { Text("Дневник", maxLines = 2, softWrap = true, fontSize = 11.sp) }
                 )
                 NavigationBarItem(
                     selected = tab == 2,
                     onClick = { tab = 2; moreMenuExpanded = false },
                     icon = { Icon(Icons.Default.Medication, contentDescription = "Лекарства") },
-                    label = { Text("Лекарства", maxLines = 1, softWrap = false, fontSize = 10.sp) }
+                    label = { Text("Лекарства", maxLines = 2, softWrap = true, fontSize = 11.sp) }
                 )
                 NavigationBarItem(
                     selected = tab >= 3,
                     onClick = { moreMenuExpanded = true },
                     icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "Ещё") },
-                    label = { Text("Ещё", maxLines = 1, softWrap = false, fontSize = 10.sp) }
+                    label = { Text("Ещё", maxLines = 2, softWrap = true, fontSize = 11.sp) }
                 )
             }
             DropdownMenu(expanded = moreMenuExpanded, onDismissRequest = { moreMenuExpanded = false }) {
@@ -628,7 +628,7 @@ class MainActivity : ComponentActivity() {
                 Text("Период отчёта")
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(7, 14, 30, 90, 365, 0).forEach { days ->
-                        FilterChip(selected = reportDays == days, onClick = { reportDays = days }, label = { Text(if (days == 0) "Всё" else "$days дн.") })
+                        FilterChip(selected = reportDays == days, onClick = { reportDays = days }, label = { Text(if (days == 0) "Всё" else russianQuantity(R.plurals.days, days)) })
                     }
                 }
                 Text("Формат отчёта")
@@ -714,7 +714,17 @@ class MainActivity : ComponentActivity() {
         AlertDialog(
             onDismissRequest = { discard() },
             title = { Text("Восстановить резервную копию?") },
-            text = { Text("Текущие измерения (${measurements.size}), препараты (${medicines.size}), напоминания (${reminders.size}) и журнал приёма будут заменены данными из файла: ${payload.measurements.size} измерений, ${payload.medicines.size} препаратов, ${payload.reminders.size} напоминаний. " + if (count == null) "Архив не изменится." else "Архив будет заменён: $count документов. Перед восстановлением рекомендуется сохранить текущую копию.") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Текущие записи дневника и журнал приёма будут заменены данными из файла.")
+                    Text("В резервной копии:")
+                    Text(russianQuantity(R.plurals.measurements, payload.measurements.size))
+                    Text(russianQuantity(R.plurals.medicines, payload.medicines.size))
+                    Text(russianQuantity(R.plurals.reminders, payload.reminders.size))
+                    Text(if (count == null) "Архив не изменится." else "Архив будет заменён: " + russianQuantity(R.plurals.documents, count) + ".")
+                    Text("Перед восстановлением рекомендуется сохранить текущую резервную копию.")
+                }
+            },
             confirmButton = { TextButton(onClick = {
                 pendingImportBackup = null; streamPrepared = null
                 scope.launch {
@@ -1008,14 +1018,14 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
     val dayStart = java.util.Calendar.getInstance().apply { set(java.util.Calendar.HOUR_OF_DAY,0); set(java.util.Calendar.MINUTE,0); set(java.util.Calendar.SECOND,0); set(java.util.Calendar.MILLISECOND,0) }.timeInMillis
     val today = intakes.filter { it.takenAt in dayStart..System.currentTimeMillis() }
     ScreenTitle("Препараты", "Список, схема и журнал фактического приёма")
-    Card(Modifier.fillMaxWidth().padding(bottom=8.dp), colors=CardDefaults.cardColors(containerColor=Panel), shape=RoundedCornerShape(16.dp)) { Column(Modifier.padding(14.dp)) { Text("Приём сегодня", color=Muted, fontSize=12.sp); Text("Отметок: ${today.size}", color=Mint, fontSize=22.sp, fontWeight=FontWeight.Bold); Text("Отмечайте только фактически принятые препараты.", color=Muted, fontSize=11.sp) } }
+    Card(Modifier.fillMaxWidth().padding(bottom=8.dp), colors=CardDefaults.cardColors(containerColor=Panel), shape=RoundedCornerShape(16.dp)) { Column(Modifier.padding(14.dp)) { Text("Приём сегодня", color=Muted, fontSize=12.sp); Text(russianQuantity(R.plurals.marks, today.size), color=Mint, fontSize=22.sp, fontWeight=FontWeight.Bold); Text("Отмечайте только фактически принятые препараты.", color=Muted, fontSize=11.sp) } }
     Button(onClick = { show = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Добавить препарат") }
     LazyColumn { items(items, key = { it.id }) { item ->
         val takenToday = today.count { it.medicineId == item.id }
         Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
             Column(Modifier.padding(13.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(item.name, fontWeight = FontWeight.Bold); Text(item.dose.ifBlank { "Дозировка не указана" }, color = Mint); MedicationSchedules.decode(item.structuredSchedule)?.let { plan -> Text(plan.frequency(), color = Muted); Text(if(plan.remind) "Напоминания включены" else "Без напоминаний", color = Muted); plan.slots.forEach { slot -> Text("${slot.time} · ${slot.dose.ifBlank { "Доза не указана" }}", color = Muted) } }; if (item.schedule.isNotBlank()) Text("График: ${item.schedule}", color = Muted, fontSize = 11.sp); if (item.instructions.isNotBlank()) Text(item.instructions, color = Muted, fontSize = 12.sp) }; Switch(item.active, { onToggle(item) }); IconButton(onClick = { editing = item }) { Icon(Icons.Default.Edit, "Изменить препарат") }; IconButton(onClick = { deleting = item }) { Icon(Icons.Default.Delete, "Удалить") } }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text("Приёмов сегодня: $takenToday", color = Muted, fontSize = 11.sp, modifier = Modifier.weight(1f)); Button(onClick = { confirmingIntake = item }, enabled = item.active) { Icon(Icons.Default.Check, null); Spacer(Modifier.width(5.dp)); Text("Отметить приём") } }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text("Сегодня: " + russianQuantity(R.plurals.intakes, takenToday), color = Muted, fontSize = 11.sp, modifier = Modifier.weight(1f)); Button(onClick = { confirmingIntake = item }, enabled = item.active) { Icon(Icons.Default.Check, null); Spacer(Modifier.width(5.dp)); Text("Отметить приём") } }
             }
         }
     } }
@@ -1184,7 +1194,7 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
                 Text(dateTime(start), color = Muted, fontSize = 10.sp)
                 Text(dateTime(end), color = Muted, fontSize = 10.sp)
             }
-            Text("Последние ${sorted.size} измерений за выбранный период, мм рт. ст.", color = Muted, fontSize = 11.sp)
+            Text(russianQuantity(R.plurals.last_measurements, sorted.size) + " за выбранный период, мм рт. ст.", color = Muted, fontSize = 11.sp)
         }
     }
 }
@@ -1197,7 +1207,7 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
     val filtered = remember(items, windows) { PersonalAnalytics.rows(items, windows.current) }
     val previous = remember(items, windows) { PersonalAnalytics.rows(items, windows.prior) }
     ScreenTitle("Аналитика", "Локальная сводка и динамика без постановки диагнозов")
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf(7,14,30,90,365).forEach { days -> FilterChip(selected = period == days, onClick = { period = days }, label = { Text("$days дней") }) } }
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf(7,14,30,90,365).forEach { days -> FilterChip(selected = period == days, onClick = { period = days }, label = { Text(russianQuantity(R.plurals.days, days)) }) } }
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onClick = { onPdf(period) }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.PictureAsPdf, null); Spacer(Modifier.width(3.dp)); Text("Отчёт врачу") }
     }
