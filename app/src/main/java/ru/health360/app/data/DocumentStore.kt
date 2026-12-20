@@ -56,6 +56,22 @@ internal object DocumentStore {
             } catch (e: Exception) { file.delete(); throw e }
         }
 
+    /** Persist only the explicitly reviewed, re-encoded image, not the original URI. */
+    suspend fun addReviewedLab(context: Context, dao: HealthDao, source: File, title: String, note: String): Long =
+        withContext(Dispatchers.IO + NonCancellable) {
+            val root = File(context.cacheDir, "lab-preview").canonicalFile
+            require(source.canonicalFile.parentFile == root && source.name.endsWith(".jpg") && source.isFile)
+            require(source.length() in 1..maxBytes)
+            val dir = File(context.filesDir, "restored_archive")
+            require(dir.isDirectory || dir.mkdirs())
+            val file = File(dir, UUID.randomUUID().toString() + ".jpg")
+            try {
+                source.copyTo(file, overwrite = false)
+                val uri = FileProvider.getUriForFile(context, context.packageName + ".archive", file)
+                dao.addDocument(HealthDocument(title = title.trim().take(1024), uri = uri.toString(), mimeType = "image/jpeg", note = note))
+            } catch (e: Exception) { file.delete(); throw e }
+        }
+
     const val manualLabMime = "text/plain"
 
     /** Store explicitly entered text without a photograph. Replace the old copy only after the database update. */
