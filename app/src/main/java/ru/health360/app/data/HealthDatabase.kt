@@ -80,12 +80,12 @@ data class HealthDocument(
     @Query("SELECT * FROM medication_intakes ORDER BY takenAt DESC") fun intakes(): Flow<List<MedicationIntake>>
     @Insert suspend fun addIntake(item: MedicationIntake): Long
     @Query("SELECT * FROM medication_intakes WHERE scheduledOccurrence = :occurrence") suspend fun intakesAt(occurrence: Long): List<MedicationIntake>
-    @Transaction suspend fun confirmMedicationEvent(occurrence: Long, chosen: List<Long>, zone: java.time.ZoneId): Int {
+    @Transaction suspend fun confirmMedicationEvent(occurrence: Long, chosen: Map<Long, Pair<String, String>>, zone: java.time.ZoneId): Int {
         val now = System.currentTimeMillis()
         if (occurrence <= 0L || occurrence > now || now - occurrence > 24 * 60 * 60_000L) return 0
         val existing = intakesAt(occurrence).map { it.medicineId }.toSet()
         val eligible = MedicationEvents.at(exportMedicines(), occurrence, zone).entries
-            .filter { it.confirm && it.medicineId in chosen && it.medicineId !in existing }
+            .filter { it.confirm && chosen[it.medicineId] == (it.name to it.dose) && it.medicineId !in existing }
         eligible.forEach { entry ->
             addIntake(MedicationIntake(medicineId = entry.medicineId, medicineName = entry.name, dose = entry.dose,
                 takenAt = now, scheduledOccurrence = occurrence))
