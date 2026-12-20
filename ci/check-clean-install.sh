@@ -30,7 +30,7 @@ grep -F 'OK (2 tests)' "$root/document-copy.log"
 
 # Verify paginated report creation on Android.
 adb shell am instrument -w -e class ru.health360.app.DoctorReportDeviceTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/report.log"
-grep -F 'OK (1 test)' "$root/report.log"
+grep -F 'OK (2 tests)' "$root/report.log"
 
 # Verify image orientation before OCR, including mirrored camera EXIF variants.
 adb shell am instrument -w -e class ru.health360.app.ai.OcrOrientationTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/ocr-orientation.log"
