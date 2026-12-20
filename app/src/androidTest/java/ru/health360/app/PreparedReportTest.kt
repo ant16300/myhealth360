@@ -33,10 +33,16 @@ class PreparedReportTest {
                 Measurement(type = "Пульс", value1 = pulse, unit = "уд/мин", note = ReportMeasurements.linkedPulseNote, measuredAt = t)
             )
         }
+        fun scheduled(name: String, mode: String, mask: Int, vararg slots: MedicationSlot): Medicine =
+            Medicine(name = name, structuredSchedule = MedicationSchedules.encode(MedicationSchedule(mode, mask, slots.toList())))
         val medicines = listOf(
-            Medicine(name = "Тестовый препарат А", dose = "5 мг", schedule = "08:00, ежедневно"),
-            Medicine(name = "Тестовый препарат Б", dose = "10 мг", schedule = "20:00, ежедневно"),
-            Medicine(name = "Тестовый препарат с длинным названием для проверки переноса", dose = "2,5 мг", schedule = "Ежедневно"),
+            scheduled("Тестовый препарат А", "daily", 0, MedicationSlot(480, "5 мг")),
+            scheduled("Тестовый препарат Б", "daily", 0, MedicationSlot(1200, "10 мг")),
+            scheduled("Тестовый препарат В", "daily", 0, MedicationSlot(480, "2,5 мг"), MedicationSlot(1200, "2,5 мг")),
+            scheduled("Тестовый препарат Г", "daily", 0, MedicationSlot(480, "5 мг"), MedicationSlot(1200, "10 мг")),
+            scheduled("Тестовый препарат Д", "weekly", 1, MedicationSlot(540, "20 мг")),
+            Medicine(name = "Тестовый препарат Е", dose = "1 таблетка",
+                structuredSchedule = MedicationSchedules.encode(MedicationSchedule("as_needed", 0, emptyList()))),
             Medicine(name = "Исключённый препарат", active = false)
         )
         val fixtures = listOf(
