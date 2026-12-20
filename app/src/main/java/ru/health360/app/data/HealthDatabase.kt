@@ -78,6 +78,7 @@ data class HealthDocument(
     @Insert suspend fun addIntake(item: MedicationIntake): Long
     @Query("SELECT * FROM health_documents ORDER BY addedAt DESC") fun documents(): Flow<List<HealthDocument>>
     @Insert suspend fun addDocument(item: HealthDocument): Long
+    @Update suspend fun updateDocument(item: HealthDocument): Int
     @Query("DELETE FROM health_documents WHERE id = :id") suspend fun deleteDocument(id: Long)
     @Query("DELETE FROM health_documents") suspend fun clearDocuments()
     @Insert suspend fun insertDocuments(items: List<HealthDocument>)
