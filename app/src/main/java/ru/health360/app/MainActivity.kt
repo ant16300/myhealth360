@@ -333,7 +333,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             when (tab) {
-                0 -> HomeScreen(measurements, medicines.count { it.active }, reminders, onOpenDiary = { tab = 1 }, onOpenReminders = { tab = 3 })
+                0 -> HomeScreen(measurements, medicines.count { it.active }, reminders, onOpenDiary = { tab = 1 }, onOpenMedicines = { tab = 2 }, onOpenReminders = { tab = 3 })
                 1 -> MeasurementsScreen(measurements, onAdd = { records -> scope.launch { dao.saveMeasurements(records) } }, onDelete = { item -> scope.launch { dao.deleteMeasurement(item) } })
                 2 -> MedicinesScreen(medicines, intakes, onSave = { scope.launch { dao.saveMedicine(it) } }, onDelete = { scope.launch { dao.deleteMedicine(it) } }, onToggle = { scope.launch { dao.saveMedicine(it.copy(active = !it.active)) } }, onTake = { med -> scope.launch { dao.addIntake(MedicationIntake(medicineId = med.id, medicineName = med.name, dose = med.dose)) } })
                 3 -> RemindersScreen(reminders, notificationsEnabled = notificationsEnabled, onRequestNotifications = requestNotifications, onSave = { scope.launch { dao.saveReminder(it) } }, onDelete = { id -> scope.launch { dao.deleteReminder(id); ReminderScheduler.cancel(context, id) } }, onToggle = { scope.launch { dao.saveReminder(it.copy(enabled = !it.enabled)) } })
@@ -473,7 +473,7 @@ class MainActivity : ComponentActivity() {
         Column(Modifier.padding(15.dp)) { Text(title, color = Muted, fontSize = 13.sp); Text(value, fontSize = 24.sp, fontWeight = FontWeight.Bold); Text(caption, color = Muted, fontSize = 12.sp) }
     }
 }
-@Composable private fun HomeScreen(data: List<Measurement>, meds: Int, reminders: List<Reminder>, onOpenDiary: () -> Unit, onOpenReminders: () -> Unit) {
+@Composable private fun HomeScreen(data: List<Measurement>, meds: Int, reminders: List<Reminder>, onOpenDiary: () -> Unit, onOpenMedicines: () -> Unit, onOpenReminders: () -> Unit) {
     val pressure=data.firstOrNull { it.type=="Давление" && it.value2!=null }
     val pulse=data.firstOrNull { it.type=="Пульс" }; val weight=data.firstOrNull { it.type=="Вес" }
     var now by remember { mutableStateOf(java.time.ZonedDateTime.now()) }
@@ -488,9 +488,33 @@ class MainActivity : ComponentActivity() {
                 Row(Modifier.padding(top=15.dp),verticalAlignment=Alignment.CenterVertically) { Icon(Icons.Default.Lock,null,tint=Mint,modifier=Modifier.size(15.dp)); Text("  Данные хранятся в локальной базе приложения",color=Mint,fontSize=11.sp) }
             } }
         } }
-        item { Row(horizontalArrangement=Arrangement.spacedBy(9.dp)) {
-            MiniStat("ЗАПИСИ",data.size.toString(),Icons.Default.Favorite,Modifier.weight(1f)); MiniStat("ПРЕПАРАТЫ",meds.toString(),Icons.Default.Medication,Modifier.weight(1f)); MiniStat("НАПОМИНАНИЯ",reminders.count { it.enabled }.toString(),Icons.Default.Notifications,Modifier.weight(1f))
-        } }
+        item {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+                val effectiveWidth = maxWidth.value / maxOf(1f, fontScale)
+                val reminderCount = reminders.count { it.enabled }.toString()
+                if (effectiveWidth >= 420f) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        MiniStat("Записи", data.size.toString(), Icons.Default.Favorite, onOpenDiary, Modifier.weight(1f))
+                        MiniStat("Препараты", meds.toString(), Icons.Default.Medication, onOpenMedicines, Modifier.weight(1f))
+                        MiniStat("Напоминания", reminderCount, Icons.Default.Notifications, onOpenReminders, Modifier.weight(1f))
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        if (effectiveWidth >= 260f) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                                MiniStat("Записи", data.size.toString(), Icons.Default.Favorite, onOpenDiary, Modifier.weight(1f))
+                                MiniStat("Препараты", meds.toString(), Icons.Default.Medication, onOpenMedicines, Modifier.weight(1f))
+                            }
+                        } else {
+                            MiniStat("Записи", data.size.toString(), Icons.Default.Favorite, onOpenDiary, Modifier.fillMaxWidth())
+                            MiniStat("Препараты", meds.toString(), Icons.Default.Medication, onOpenMedicines, Modifier.fillMaxWidth())
+                        }
+                        MiniStat("Напоминания", reminderCount, Icons.Default.Notifications, onOpenReminders, Modifier.fillMaxWidth())
+                    }
+                }
+            }
+        }
         item { Text("Последние показатели",fontSize=17.sp,fontWeight=FontWeight.Bold) }
         item { PressureHistoryCard(data) }
         item { if(pressure==null && pulse==null && weight==null) Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(20.dp)) {
@@ -511,8 +535,14 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@Composable private fun MiniStat(label:String,value:String,icon:androidx.compose.ui.graphics.vector.ImageVector,modifier:Modifier=Modifier) {
-    Card(modifier,colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(17.dp)){Column(Modifier.fillMaxWidth().padding(11.dp)){Icon(icon,null,tint=Mint,modifier=Modifier.size(17.dp));Text(value,fontSize=22.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=6.dp));Text(label,color=Muted,fontSize=8.sp,fontWeight=FontWeight.Bold,maxLines=1)}}
+@Composable private fun MiniStat(label: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Card(onClick = onClick, modifier = modifier, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(17.dp)) {
+        Column(Modifier.fillMaxWidth().padding(11.dp)) {
+            Icon(icon, null, tint = Mint, modifier = Modifier.size(17.dp))
+            Text(value, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
+            Text(label, color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
 }
 @Composable private fun MetricCard(title:String,value:String,caption:String,icon:androidx.compose.ui.graphics.vector.ImageVector,modifier:Modifier) {
     Card(modifier,colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(19.dp)){Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(Mint.copy(alpha=.12f)),contentAlignment=Alignment.Center){Icon(icon,null,tint=Mint)};Column(Modifier.weight(1f).padding(start=11.dp)){Text(title,color=Muted,fontSize=11.sp);Text(value,fontSize=if(title=="Давление")22.sp else 17.sp,fontWeight=FontWeight.Bold);Text(caption,color=Muted,fontSize=10.sp)}}}
@@ -549,7 +579,10 @@ class MainActivity : ComponentActivity() {
 }
 
 
-private fun measurementValue(m: Measurement) = if (m.value2 != null) "${fmt(m.value1)}/${fmt(m.value2)} ${m.unit}" else "${fmt(m.value1)} ${m.unit}"
+private fun measurementValue(m: Measurement): String {
+    fun display(value: Double) = if (m.type == "Давление" || m.type == "Пульс") HealthValueFormat.vital(value) else fmt(value)
+    return if (m.value2 != null) "${display(m.value1)}/${display(m.value2)} ${m.unit}" else "${display(m.value1)} ${m.unit}"
+}
 private fun fmt(v: Double) = if (v % 1.0 == 0.0) v.toInt().toString() else String.format(Locale.getDefault(), "%.1f", v)
 private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.getDefault()).format(Date(t))
 
@@ -801,9 +834,9 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
     val pressure = filtered.filter { it.type == "Давление" && it.value2 != null }.sortedBy { it.measuredAt }
     if (pressure.isNotEmpty()) {
         val avgTop = pressure.map { it.value1 }.average(); val avgBottom = pressure.mapNotNull { it.value2 }.average()
-        InfoCard("Среднее давление", "${avgTop.toInt()}/${if (avgBottom.isNaN()) "—" else avgBottom.toInt()} мм рт. ст.", "По ${pressure.size} сохранённым измерениям за $period дней")
+        InfoCard("Среднее давление", "${HealthValueFormat.vital(avgTop)}/${HealthValueFormat.vital(avgBottom)} мм рт. ст.", "По ${pressure.size} сохранённым измерениям за $period дней")
         ru.health360.app.data.PressureStats.byTimeOfDay(pressure, java.time.ZoneId.systemDefault()).forEach { stat ->
-            InfoCard(stat.label, "${kotlin.math.round(stat.systolic).toInt()}/${kotlin.math.round(stat.diastolic).toInt()} мм рт. ст.", "${stat.count} измерений · ${stat.hours}")
+            InfoCard(stat.label, "${HealthValueFormat.vital(stat.systolic)}/${HealthValueFormat.vital(stat.diastolic)} мм рт. ст.", "${stat.count} измерений · ${stat.hours}")
         }
         if (pressure.size >= 2) {
             Text("Динамика давления", color = Mint, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp, bottom = 6.dp))
@@ -813,7 +846,7 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
     filtered.groupBy { it.type }.toSortedMap().forEach { (type, list) ->
         val sorted = list.sortedBy { it.measuredAt }; val latest = sorted.last(); val first = sorted.first()
         InfoCard(type, measurementValue(latest), "Записей: ${list.size} · С ${dateTime(first.measuredAt)}")
-        if (list.size >= 2 && type != "Давление") { Text("Динамика: ${fmt(first.value1)} → ${fmt(latest.value1)} ${latest.unit}", color = Mint, fontSize = 12.sp) ; TrendChart(sorted.takeLast(30).map { it.value1 }) }
+        if (list.size >= 2 && type != "Давление") { Text("Динамика: ${if (type == "Пульс") HealthValueFormat.vital(first.value1) else fmt(first.value1)} → ${if (type == "Пульс") HealthValueFormat.vital(latest.value1) else fmt(latest.value1)} ${latest.unit}", color = Mint, fontSize = 12.sp) ; TrendChart(sorted.takeLast(30).map { it.value1 }) }
     }
     val recentPressure = pressure.takeLast(7)
     val insights = buildList {
