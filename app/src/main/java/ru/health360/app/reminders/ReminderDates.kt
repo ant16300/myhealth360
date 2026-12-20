@@ -4,6 +4,13 @@ import java.time.ZonedDateTime
 import java.time.YearMonth
 
 object ReminderDates {
+    /** Ignore text and completion changes: receivers always read the current DB row.
+     * Sorting by ID makes the key independent of the database's display ordering. */
+    internal fun alarmPlan(reminders: List<ru.health360.app.data.Reminder>) = reminders.sortedBy { it.id }.map {
+        it.copy(title = "", details = "", reportOfferResolved = false,
+            lastHandledOccurrence = null, lastHandledStatus = null)
+    }
+
     fun upcoming(now: ZonedDateTime, reminders: List<ru.health360.app.data.Reminder>): Pair<ru.health360.app.data.Reminder, ZonedDateTime>? =
         reminders.asSequence().filter { it.enabled }.mapNotNull { reminder ->
             nextForReminder(now, reminder)?.let { reminder to it }

@@ -267,7 +267,8 @@ class MainActivity : ComponentActivity() {
     }
     LaunchedEffect(Unit) { StreamArchive.removeAbandonedStaging(context) }
     LaunchedEffect(updateEnabled) { if (updateEnabled) checkRelease(false) }
-    LaunchedEffect(reminders) { ReminderScheduler.scheduleAll(context, reminders) }
+    val alarmPlan = remember(reminders) { ru.health360.app.reminders.ReminderDates.alarmPlan(reminders) }
+    LaunchedEffect(alarmPlan) { ReminderScheduler.scheduleAll(context, reminders) }
     val notificationManager = remember(context) { androidx.core.app.NotificationManagerCompat.from(context) }
     var notificationsEnabled by remember { mutableStateOf(notificationManager.areNotificationsEnabled()) }
     val notificationPrefs = remember { context.getSharedPreferences("notification_options", android.content.Context.MODE_PRIVATE) }
@@ -576,8 +577,8 @@ class MainActivity : ComponentActivity() {
                 onSave = { records ->
                     val id = requestedMeasurementId
                     val occurrence = activeReminderOccurrence
-                    dao.saveMeasurementsFromReminder(id, occurrence, records, java.time.ZonedDateTime.now())
-                    if (occurrence > 0L && records.any { it.type == type }) {
+                    val completed = dao.saveMeasurementsFromReminder(id, occurrence, records, java.time.ZonedDateTime.now())
+                    if (completed) {
                         runCatching { ReminderScheduler.dismissOccurrence(context, id, occurrence) }
                     }
                     requestedMeasurement = null

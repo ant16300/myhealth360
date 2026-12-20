@@ -99,16 +99,18 @@ data class HealthDocument(
         if (status == "completed" && ru.health360.app.reminders.ReminderRoute.action(reminder) == ru.health360.app.reminders.ReminderRoute.MEDICINES) return false
         return updateReminderOccurrence(id, occurrence, status) == 1
     }
-    /** The measurement and its completion marker are written together or neither is written. */
-    @Transaction suspend fun saveMeasurementsFromReminder(id: Long, occurrence: Long, items: List<Measurement>, now: java.time.ZonedDateTime) {
+    /** Return true only if this save also completed the current reminder.
+     * A deliberate manual measurement is still saved for expired or skipped events. */
+    @Transaction suspend fun saveMeasurementsFromReminder(id: Long, occurrence: Long, items: List<Measurement>, now: java.time.ZonedDateTime): Boolean {
         val reminder = reminderById(id)
         val expected = reminder?.let { ru.health360.app.reminders.ReminderRoute.measurementType(ru.health360.app.reminders.ReminderRoute.action(it)) }
-        if (occurrence > 0L && reminder != null && expected != null && items.any { it.type == expected }) {
+        val completed = if (occurrence > 0L && reminder != null && expected != null && items.any { it.type == expected }) {
             check(reminder.lastHandledOccurrence != occurrence || reminder.lastHandledStatus != "completed") { "Reminder already completed" }
             markReminderOccurrence(id, occurrence, "completed", now)
-        }
-        // A changed, expired or skipped reminder must not prevent a deliberate manual measurement.
+        } else false
+        // Both the measurement and any completion marker commit in the same transaction.
         saveMeasurements(items)
+        return completed
     }
     @Query("UPDATE reminders SET reportOfferResolved = 1 WHERE id = :id AND medicalAt = :eventAt") suspend fun resolveReportOffer(id: Long, eventAt: Long): Int
     @Query("DELETE FROM reminders WHERE id = :id") suspend fun deleteReminder(id: Long)
