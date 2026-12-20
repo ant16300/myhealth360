@@ -27,7 +27,7 @@ Android 8.0 и новее, 64-разрядные архитектуры ARM64 и
 
 ## План обновлений
 
-Следующая версия 2.0.1 пока запланирована. [Согласованные задачи](https://github.com/ant16300/myhealth360/issues?q=is%3Aissue+is%3Aopen+2.0.1) · [Общий контроль выпуска](https://github.com/ant16300/myhealth360/issues/7).
+Следующая версия 2.1.0 пока запланирована. [Согласованные задачи](https://github.com/ant16300/myhealth360/issues?q=is%3Aissue+is%3Aopen+2.1.0) · [Общий контроль выпуска](https://github.com/ant16300/myhealth360/issues/7).
 
 [Правила разработки и выпуска](CONTRIBUTING.md) · [Сообщить об ошибке или предложить улучшение](https://github.com/ant16300/myhealth360/issues/new/choose).
 
