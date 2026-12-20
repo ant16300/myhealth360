@@ -22,6 +22,25 @@ adb install --no-incremental app/build/outputs/apk/debug/app-debug.apk
 adb install -t --no-incremental app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 # Record only existence/size information of synthetic files, never key contents.
 adb shell run-as "$package" sh -c 'ls -ld databases no_backup no_backup/diary-db 2>/dev/null || true' || true
+# Exercise normal first launch before instrumentation accesses Room.
+adb shell svc wifi disable
+adb shell svc data disable
+adb shell cmd connectivity airplane-mode enable
+adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
+adb shell am start -W -n "$package/.MainActivity" | tee "$root/launch.log"
+grep -F 'Status: ok' "$root/launch.log"
+ready=0
+for attempt in $(seq 1 30); do
+    adb shell uiautomator dump /sdcard/clean-install-ui.xml >/dev/null 2>&1 || true
+    ui="$(adb shell cat /sdcard/clean-install-ui.xml 2>/dev/null || true)"
+    if grep -q 'Ещё' <<< "$ui"; then ready=1; break; fi
+    sleep 2
+done
+if [[ "$ready" != 1 ]]; then
+    adb shell run-as "$package" ls -la databases no_backup/diary-db || true
+    exit 1
+fi
+adb shell am force-stop "$package"
 source ci/offline-test-network.sh
 disable_test_network
 adb shell am instrument -w -e class ru.health360.app.CleanInstallFixtureTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/seed.log"
