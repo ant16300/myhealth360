@@ -157,8 +157,9 @@ class MainActivity : ComponentActivity() {
     var requestedMeasurement by rememberSaveable { mutableStateOf<String?>(null) }
     var genericReminderId by rememberSaveable { mutableLongStateOf(0L) }
     var requestedMeasurementId by rememberSaveable { mutableLongStateOf(0L) }
-    LaunchedEffect(reminderRequest, requestedMeasurement, genericReminderId) {
-        if (reminderRequest <= 0L) return@LaunchedEffect
+    var medicationOccurrence by rememberSaveable { mutableLongStateOf(0L) }
+    LaunchedEffect(reminderRequest, requestedMeasurement, genericReminderId, medicationOccurrence) {
+        if (reminderRequest <= 0L || medicationOccurrence > 0L) return@LaunchedEffect
         // Keep a different incoming event pending until the current dialog is closed.
         if (requestedMeasurement != null || genericReminderId > 0L) {
             if (reminderRequest == requestedMeasurementId || reminderRequest == genericReminderId) onReminderConsumed()
@@ -167,6 +168,8 @@ class MainActivity : ComponentActivity() {
         val reminder = try { dao.reminderById(reminderRequest) }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { null }
+        // The database lookup can suspend while a medication event opens.
+        if (medicationOccurrence > 0L) return@LaunchedEffect
         if (reminder != null && reminder.enabled) {
             val action = ReminderRoute.action(reminder)
             val measurement = ReminderRoute.measurementType(action)
@@ -192,14 +195,19 @@ class MainActivity : ComponentActivity() {
     val intakes by dao.intakes().collectAsStateWithLifecycle(emptyList())
     val documents by dao.documents().collectAsStateWithLifecycle(emptyList())
     val context = androidx.compose.ui.platform.LocalContext.current
-    var medicationOccurrence by rememberSaveable { mutableLongStateOf(0L) }
     var medicationEventBusy by remember { mutableStateOf(false) }
     var medicationEventFailed by remember { mutableStateOf(false) }
-    LaunchedEffect(medicationRequest,requestedMeasurement,medicationEventBusy) {
-        if(medicationRequest<=0L || requestedMeasurement!=null || medicationEventBusy)return@LaunchedEffect
+    LaunchedEffect(medicationRequest, requestedMeasurement, genericReminderId, medicationOccurrence, medicationEventBusy) {
+        if (medicationRequest <= 0L || requestedMeasurement != null || genericReminderId > 0L || medicationEventBusy) return@LaunchedEffect
+        if (medicationOccurrence > 0L) {
+            // Repeated taps on the active event are harmless; a different event stays pending.
+            if (medicationOccurrence == medicationRequest) onMedicationConsumed()
+            return@LaunchedEffect
+        }
         val now=System.currentTimeMillis()
         if(medicationRequest<=now && now-medicationRequest<=24*60*60_000L) {
-            val current=dao.exportMedicines()
+            val current = dao.exportMedicines()
+            if (requestedMeasurement != null || genericReminderId > 0L || medicationOccurrence > 0L) return@LaunchedEffect
             if(MedicationEvents.at(current,medicationRequest,java.time.ZoneId.systemDefault()).entries.isNotEmpty()){
                 medicationOccurrence=medicationRequest
                 medicationEventFailed=false
@@ -549,6 +557,11 @@ class MainActivity : ComponentActivity() {
                 })
         }
     }
+    // A deleted event must not leave the notification route permanently blocked.
+    LaunchedEffect(genericReminderId, reminders) {
+        val id = genericReminderId
+        if (id > 0L && dao.reminderById(id) == null && genericReminderId == id) genericReminderId = 0L
+    }
     if (genericReminderId > 0L) reminders.firstOrNull { it.id == genericReminderId }?.let { reminder ->
         AlertDialog(
             onDismissRequest = { genericReminderId = 0L },
@@ -600,6 +613,14 @@ class MainActivity : ComponentActivity() {
             legacyModelOffer = false
             legacyModelError = false
         })
+    }
+    LaunchedEffect(medicationOccurrence, medicines) {
+        val occurrence = medicationOccurrence
+        if (occurrence > 0L) {
+            val current = dao.exportMedicines()
+            if (MedicationEvents.at(current, occurrence, java.time.ZoneId.systemDefault()).entries.isEmpty() &&
+                medicationOccurrence == occurrence && !medicationEventBusy) medicationOccurrence = 0L
+        }
     }
     if(medicationOccurrence>0L) {
         val occurrence=medicationOccurrence
