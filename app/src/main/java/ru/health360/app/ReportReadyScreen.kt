@@ -35,8 +35,8 @@ internal fun ReportReadyDialog(report: PreparedReport, busy:Boolean, onView:()->
             Text("Отчёт для врача",style=MaterialTheme.typography.titleMedium)
             Text(report.period)
             Text("Формат: ${report.format.label}")
-            Text("Событий измерения: ${report.events}")
-            report.pages?.let { Text("Страниц: $it") }
+            Text("В отчёте: " + russianQuantity(R.plurals.events, report.events))
+            report.pages?.let { Text(russianQuantity(R.plurals.pages, it)) }
             Button(onClick=onView,enabled=!busy,modifier=Modifier.fillMaxWidth()) {
                 Icon(Icons.Outlined.Visibility,null); Spacer(Modifier.width(8.dp)); Text("Посмотреть отчёт")
             }
