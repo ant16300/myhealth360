@@ -17,4 +17,14 @@ for name in "${names[@]}"; do
         missing=1
     fi
 done
+# Include diagnostics from a failed card test; optional, not part of the 13 required screens.
+for i in 0 1 2; do
+    for j in 0 1 2; do
+        for name in "card-before-$i-$j.png" "card-failure-$i-$j.png" "card-failure-$i-$j.xml" "card-tap-$i-$j.txt"; do
+            if ! adb exec-out run-as ru.health360.app cat "cache/ui-review/$name" > "ui-review/$name" 2>/dev/null; then
+                rm -f "ui-review/$name"
+            fi
+        done
+    done
+done
 test "$missing" = 0

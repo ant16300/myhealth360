@@ -157,24 +157,36 @@ class UiNavigationSmokeTest {
 
         fun cardBounds(label: String): Rect {
             val selector = By.res("home-stat-$label")
-            repeat(5) {
+            val density = context.resources.displayMetrics.density
+            fun bounds(): Rect? {
+                val node = device.findObject(selector) ?: return null
+                return if (node.isClickable) node.visibleBounds else null
+            }
+            repeat(8) {
                 try {
-                    val node = device.wait(Until.findObject(selector), 2_000)
-                    if (node != null && node.isClickable) {
-                        val bounds = node.visibleBounds
-                        val navigation = visible("Главная")
-                        if (bounds.width() >= 80 && bounds.height() >= 80 &&
-                            bounds.top > 0 && bounds.bottom < navigation.top)
-                            return bounds
+                    // Accessibility idle is not necessarily the end of a LazyColumn fling.
+                    // Wait for the same non-clipped rectangle on successive samples.
+                    val first = bounds()
+                    android.os.SystemClock.sleep(350)
+                    val second = bounds()
+                    val navTop = visible("Главная").top - (48 * density).toInt()
+                    val viewportTop = visible("МОЁ ЗДОРОВЬЕ").bottom + (24 * density).toInt()
+                    if (first != null && first == second && first.width() >= 80 &&
+                        first.height() >= (80 * density).toInt() &&
+                        first.top >= viewportTop && first.bottom <= navTop) {
+                        android.os.SystemClock.sleep(350)
+                        if (first == bounds()) return first
                     }
                 } catch (_: androidx.test.uiautomator.StaleObjectException) {
-                    // Reacquire below rather than using a replaced node.
+                    // Reacquire after the animation.
                 }
-                device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 4,
-                    device.displayWidth / 2, device.displayHeight * 2 / 5, 22)
+                // A slow drag avoids a fling continuing after the coordinate is read.
+                device.swipe(device.displayWidth / 2, device.displayHeight * 7 / 10,
+                    device.displayWidth / 2, device.displayHeight * 45 / 100, 100)
+                android.os.SystemClock.sleep(650)
                 device.waitForIdle(2_000)
             }
-            throw AssertionError("Summary card not accessible: $label")
+            throw AssertionError("Summary card not fully visible and stable: $label")
         }
         val destinations = listOf("Записи" to "Добавить измерение",
             "Препараты" to "Добавить препарат", "Напоминания" to "Создать напоминание")
@@ -187,13 +199,17 @@ class UiNavigationSmokeTest {
                     val bounds = cardBounds(label)
                     val x = bounds.left + (bounds.width() * xFraction).toInt()
                     val y = bounds.top + (bounds.height() * yFraction).toInt()
-                    println("Summary card $label point $pointIndex: bounds=$bounds tap=($x,$y)")
+                    val diagnostic = java.io.File(context.cacheDir, "ui-review/card-tap-$cardIndex-$pointIndex.txt")
+                    diagnostic.parentFile?.mkdirs()
+                    diagnostic.writeText("Summary card $label point $pointIndex: bounds=$bounds tap=($x,$y)")
+                    capture("card-before-$cardIndex-$pointIndex")
                     assertTrue(device.click(x, y))
                     visible(destination)
                     tap("Главная")
                     visible("ВАШЕ ЗДОРОВЬЕ")
                 } catch (failure: Throwable) {
                     runCatching { capture("card-failure-$cardIndex-$pointIndex") }
+                    runCatching { device.dumpWindowHierarchy(java.io.File(context.cacheDir, "ui-review/card-failure-$cardIndex-$pointIndex.xml")) }
                     throw AssertionError("Card $label point $pointIndex: expected $destination", failure)
                 }
             }
