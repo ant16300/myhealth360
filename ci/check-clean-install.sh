@@ -36,6 +36,10 @@ grep -F 'OK (2 tests)' "$root/report.log"
 adb shell am instrument -w -e class ru.health360.app.PreparedReportTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/prepared-report.log"
 grep -F 'OK (1 test)' "$root/prepared-report.log"
 
+# Verify voluntary medication confirmations are idempotent.
+adb shell am instrument -w -e class ru.health360.app.MedicationConfirmationTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/medication-confirm.log"
+grep -F 'OK (1 test)' "$root/medication-confirm.log"
+
 # Verify image orientation before OCR, including mirrored camera EXIF variants.
 adb shell am instrument -w -e class ru.health360.app.ai.OcrOrientationTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/ocr-orientation.log"
 grep -F 'OK (1 test)' "$root/ocr-orientation.log"
