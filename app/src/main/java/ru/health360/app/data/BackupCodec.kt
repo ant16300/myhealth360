@@ -94,7 +94,8 @@ object BackupCodec {
         require(payload.medicines.all { it.name.isNotBlank() })
         payload.medicines.forEach { MedicationSchedules.decode(it.structuredSchedule) }
         require(payload.reminders.all { it.title.isNotBlank() && it.hour in 0..23 && it.minute in 0..59 && it.weekdaysMask in 0..127 && it.monthDay in 0..31 })
-        require(payload.intakes.all { it.takenAt > 0 })
+        require(payload.reminders.all { ru.health360.app.reminders.MedicalEvents.valid(it) })
+        require(payload.intakes.all { it.takenAt > 0 && (it.scheduledOccurrence == null || it.scheduledOccurrence in 1L..it.takenAt) })
         if (version == 2) ArchiveBackup.validate(requireNotNull(payload.archive))
         return payload
     }
