@@ -44,7 +44,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import ru.health360.app.data.*
-import ru.health360.app.ai.LocalHealthAssistantScreen
 import ru.health360.app.ai.LabPhotoScreen
 import ru.health360.app.health.HealthConnectCard
 import com.google.gson.Gson
@@ -110,6 +109,15 @@ class MainActivity : ComponentActivity() {
     val documents by dao.documents().collectAsStateWithLifecycle(emptyList())
     val context = androidx.compose.ui.platform.LocalContext.current
     val packageInfo = remember { context.packageManager.getPackageInfo(context.packageName, 0) }
+    val legacyModelPrefs = remember { context.getSharedPreferences("legacy_model_notice", android.content.Context.MODE_PRIVATE) }
+    var legacyModelBytes by remember { mutableStateOf<Long?>(null) }
+    var legacyModelOffer by remember { mutableStateOf(false) }
+    var legacyModelRemoving by remember { mutableStateOf(false) }
+    var legacyModelError by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        legacyModelBytes = withContext(Dispatchers.IO) { LegacyModelStorage.size(context.filesDir) }
+        legacyModelOffer = legacyModelBytes != null && !legacyModelPrefs.getBoolean("seen", false)
+    }
     var pendingImportBackup by remember { mutableStateOf<BackupPayload?>(null) }
     val updatePrefs = remember { context.getSharedPreferences("release_check", android.content.Context.MODE_PRIVATE) }
     var updateEnabled by remember { mutableStateOf(updatePrefs.getBoolean("enabled", true)) }
@@ -305,7 +313,6 @@ class MainActivity : ComponentActivity() {
                     Triple("Аналитика", Icons.Default.Insights, 4),
                     Triple("Архив", Icons.Default.FolderOpen, 5),
                     Triple("Анализы", Icons.Default.Description, 6),
-                    Triple("ИИ-помощник", Icons.Default.AutoAwesome, 7),
                     Triple("О приложении", Icons.Default.Info, 8)
                 )
                 moreItems.forEach { (label, icon, destination) ->
@@ -349,7 +356,6 @@ class MainActivity : ComponentActivity() {
                     context.startActivity(Intent.createChooser(intent, "Открыть документ"))
                 }.onFailure { Toast.makeText(context, "Не удалось открыть документ. Проверьте доступность файла и наличие приложения для просмотра.", Toast.LENGTH_LONG).show() } }, onDelete = { id -> scope.launch { val old = dao.exportDocuments().firstOrNull { it.id == id }; dao.deleteDocument(id); old?.let { ArchiveBackup.deleteOwned(context, it.uri) } } })
                 6 -> LabPhotoScreen(dao)
-                7 -> LocalHealthAssistantScreen(measurements, medicines, reminders, intakes)
                 else -> AboutAppScreen(version = packageInfo.versionName ?: "—", updateEnabled = updateEnabled, onUpdateEnabled = { updateEnabled = it; updatePrefs.edit().putBoolean("enabled", it).apply() }, updateStatus = updateStatus, checking = checkingUpdate, updateTag = updateTag, onCheck = { scope.launch { checkRelease(true) } }, onErase = {
                     scope.launch {
                         backupBusy = true
@@ -368,9 +374,33 @@ class MainActivity : ComponentActivity() {
                         } catch (e: Exception) { Toast.makeText(context, "Ошибка очистки", Toast.LENGTH_LONG).show() }
                         finally { backupBusy = false }
                     }
-                }, busy = backupBusy)
+                }, busy = backupBusy, onRemoveLegacyModel = if (legacyModelBytes != null) ({ legacyModelError = false; legacyModelOffer = true }) else null)
             }
         }
+    }
+    if (legacyModelOffer) legacyModelBytes?.let { bytes ->
+        LegacyModelNotice(bytes, removing = legacyModelRemoving, error = legacyModelError, onRemove = {
+            if (!legacyModelRemoving) {
+                legacyModelRemoving = true
+                legacyModelError = false
+                scope.launch {
+                    try {
+                        val removed = withContext(Dispatchers.IO) { LegacyModelStorage.remove(context.filesDir) }
+                        if (removed) {
+                            legacyModelPrefs.edit().putBoolean("seen", true).apply()
+                            legacyModelBytes = null
+                            legacyModelOffer = false
+                        } else legacyModelError = true
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (_: Exception) { legacyModelError = true }
+                    finally { legacyModelRemoving = false }
+                }
+            }
+        }, onKeep = {
+            legacyModelPrefs.edit().putBoolean("seen", true).apply()
+            legacyModelOffer = false
+            legacyModelError = false
+        })
     }
     if (reportOptions) {
         AlertDialog(onDismissRequest = { reportOptions = false }, title = { Text("Отчёт для врача") },
@@ -787,7 +817,7 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
             }
             Row(Modifier.fillMaxWidth().height(170.dp)) {
                 Column(Modifier.fillMaxHeight().width(42.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                    for (i in 0..4) Text(fmt(high - (high - low) * i / 4.0), color = Muted, fontSize = 10.sp)
+                    for (i in 0..4) Text(HealthValueFormat.vital(high - (high - low) * i / 4.0), color = Muted, fontSize = 10.sp)
                 }
                 Canvas(Modifier.weight(1f).fillMaxHeight().padding(vertical = 8.dp, horizontal = 4.dp)) {
                     for (i in 0..4) {
@@ -820,8 +850,10 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
 @Composable private fun AnalyticsScreen(items: List<Measurement>, intakes: List<MedicationIntake>, dao: HealthDao, onExport: () -> Unit, onImport: () -> Unit, onPdf: (Int) -> Unit, onCsv: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
     var period by remember { mutableIntStateOf(30) }
-    val cutoff = System.currentTimeMillis() - period.toLong() * 24L * 60L * 60L * 1000L
-    val filtered = items.filter { it.measuredAt in cutoff..System.currentTimeMillis() }
+    val now = remember(period, items) { System.currentTimeMillis() }
+    val windows = remember(now, period) { PersonalAnalytics.windows(now, period) }
+    val filtered = remember(items, windows) { PersonalAnalytics.rows(items, windows.current) }
+    val previous = remember(items, windows) { PersonalAnalytics.rows(items, windows.prior) }
     ScreenTitle("Аналитика", "Локальная сводка и динамика без постановки диагнозов")
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf(7,14,30,90,365).forEach { days -> FilterChip(selected = period == days, onClick = { period = days }, label = { Text("$days дней") }) } }
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -831,12 +863,41 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
     }
     OutlinedButton(onClick = onCsv, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.TableChart, null); Spacer(Modifier.width(7.dp)); Text("Экспорт измерений в CSV (Excel)") }
     if (filtered.isEmpty()) Text("За выбранный период записей нет.", color = Muted, modifier = Modifier.padding(top = 18.dp))
+    Text("Сравнение периодов", fontWeight = FontWeight.SemiBold, fontSize = 17.sp, modifier = Modifier.padding(top = 12.dp))
+    Text("Текущий: ${dateTime(windows.current.first)} — ${dateTime(windows.current.last)}", color = Muted, fontSize = 11.sp)
+    Text("Предыдущий: ${dateTime(windows.prior.first)} — ${dateTime(windows.prior.last)}", color = Muted, fontSize = 11.sp)
+    listOf("Давление", "Пульс", "Вес").forEach { type ->
+        val recentMean = PersonalAnalytics.mean(filtered, type)
+        val priorMean = PersonalAnalytics.mean(previous, type)
+        val recentCount = filtered.count { it.type == type }
+        val priorCount = previous.count { it.type == type }
+        fun display(v: Double) = if (type == "Давление" || type == "Пульс") HealthValueFormat.vital(v) else fmt(v)
+        fun meanText(mean: PersonalAnalytics.Mean?, count: Int): String =
+            if (mean == null) { if (count == 0) "Нет записей" else "Несопоставимые единицы" }
+            else display(mean.first) + (mean.second?.let { "/" + display(it) } ?: "") + " " + mean.unit
+        Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(type, color = Muted, fontSize = 13.sp)
+                Text(meanText(recentMean, recentCount), fontWeight = FontWeight.Bold, fontSize = 23.sp)
+                Text("Текущий период · записей: $recentCount", color = Muted, fontSize = 12.sp)
+                Text("Предыдущий: ${meanText(priorMean, priorCount)}", fontSize = 14.sp)
+                Text("Записей: $priorCount", color = Muted, fontSize = 12.sp)
+                if (PersonalAnalytics.comparable(recentMean, priorMean) && recentMean != null && priorMean != null) {
+                    fun signed(value: Double): String {
+                        val displayed = display(value)
+                        return if (value > 0 && displayed != "0" && displayed != "0,0" && displayed != "0.0") "+$displayed" else displayed
+                    }
+                    val delta = signed(recentMean.first - priorMean.first)
+                    val second = if (recentMean.second != null && priorMean.second != null) "/" + signed(recentMean.second - priorMean.second) else ""
+                    Text("Разница средних: $delta$second ${recentMean.unit}", color = Mint, fontSize = 13.sp)
+                } else Text("Недостаточно сопоставимых записей для сравнения.", color = Muted, fontSize = 12.sp)
+            }
+        }
+    }
     val pressure = filtered.filter { it.type == "Давление" && it.value2 != null }.sortedBy { it.measuredAt }
-    if (pressure.isNotEmpty()) {
-        val avgTop = pressure.map { it.value1 }.average(); val avgBottom = pressure.mapNotNull { it.value2 }.average()
-        InfoCard("Среднее давление", "${HealthValueFormat.vital(avgTop)}/${HealthValueFormat.vital(avgBottom)} мм рт. ст.", "По ${pressure.size} сохранённым измерениям за $period дней")
+    if (pressure.isNotEmpty() && pressure.map { it.unit }.distinct().size == 1) {
         ru.health360.app.data.PressureStats.byTimeOfDay(pressure, java.time.ZoneId.systemDefault()).forEach { stat ->
-            InfoCard(stat.label, "${HealthValueFormat.vital(stat.systolic)}/${HealthValueFormat.vital(stat.diastolic)} мм рт. ст.", "${stat.count} измерений · ${stat.hours}")
+            InfoCard(stat.label, "${HealthValueFormat.vital(stat.systolic)}/${HealthValueFormat.vital(stat.diastolic)} мм рт. ст.", "Записей: ${stat.count} · ${stat.hours}")
         }
         if (pressure.size >= 2) {
             Text("Динамика давления", color = Mint, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp, bottom = 6.dp))
@@ -846,25 +907,23 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
     filtered.groupBy { it.type }.toSortedMap().forEach { (type, list) ->
         val sorted = list.sortedBy { it.measuredAt }; val latest = sorted.last(); val first = sorted.first()
         InfoCard(type, measurementValue(latest), "Записей: ${list.size} · С ${dateTime(first.measuredAt)}")
-        if (list.size >= 2 && type != "Давление") { Text("Динамика: ${if (type == "Пульс") HealthValueFormat.vital(first.value1) else fmt(first.value1)} → ${if (type == "Пульс") HealthValueFormat.vital(latest.value1) else fmt(latest.value1)} ${latest.unit}", color = Mint, fontSize = 12.sp) ; TrendChart(sorted.takeLast(30).map { it.value1 }) }
+        if (list.size >= 2 && type != "Давление" && list.map { it.unit }.distinct().size == 1) { Text("Динамика: ${if (type == "Пульс") HealthValueFormat.vital(first.value1) else fmt(first.value1)} → ${if (type == "Пульс") HealthValueFormat.vital(latest.value1) else fmt(latest.value1)} ${latest.unit}", color = Mint, fontSize = 12.sp) ; TrendChart(sorted.takeLast(30).map { it.value1 }) }
     }
     val recentPressure = pressure.takeLast(7)
     val insights = buildList {
         if (recentPressure.isNotEmpty()) {
             val latest = recentPressure.last()
-            if (latest.value1 >= 140 || (latest.value2 ?: 0.0) >= 90) add("Последнее давление выше обычного ориентира. Повторите измерение после 5 минут покоя и оценивайте серию, а не одно значение.")
-            else add("Последнее сохранённое давление: ${measurementValue(latest)}. Для оценки тенденции продолжайте измерять в одинаковых условиях.")
-            if (recentPressure.size >= 3) { val delta = recentPressure.last().value1 - recentPressure.first().value1; if (kotlin.math.abs(delta) >= 10) add(if (delta > 0) "В последних записях верхнее давление выросло примерно на ${delta.toInt()} мм рт. ст." else "В последних записях верхнее давление снизилось примерно на ${(-delta).toInt()} мм рт. ст.") }
+            add("Последнее сохранённое давление: ${measurementValue(latest)}.")
         }
         val sleep = filtered.filter { it.type == "Сон" }.sortedBy { it.measuredAt }
-        if (sleep.size >= 2) add("Средняя длительность сна по внесённым записям: ${String.format(Locale.getDefault(), "%.1f", sleep.map { it.value1 }.average())} ч.")
+        if (sleep.size >= 2 && sleep.map { it.unit }.distinct().size == 1) add("Средняя длительность сна по внесённым записям: ${String.format(Locale.getDefault(), "%.1f", sleep.map { it.value1 }.average())} ч.")
         val weight = filtered.filter { it.type == "Вес" }.sortedBy { it.measuredAt }
-        if (weight.size >= 2) add("Изменение веса между первой и последней записью: ${String.format(Locale.getDefault(), "%+.1f", weight.last().value1 - weight.first().value1)} кг.")
-        if (isEmpty()) add("Пока недостаточно данных для автоматических наблюдений. Добавляйте измерения регулярно.")
+        if (weight.size >= 2 && weight.map { it.unit }.distinct().size == 1) add("Изменение веса между первой и последней записью: ${String.format(Locale.getDefault(), "%+.1f", weight.last().value1 - weight.first().value1)} кг.")
+        if (isEmpty()) add("Пока недостаточно данных для автоматических наблюдений.")
     }
     Card(Modifier.fillMaxWidth().padding(top = 10.dp), colors = CardDefaults.cardColors(containerColor = PanelRaised), shape = RoundedCornerShape(18.dp)) { Column(Modifier.padding(15.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.Insights, null, tint = Mint); Text("  Локальный аналитик", color = Mint, fontWeight = FontWeight.Bold) }
-        Text("Наблюдения по правилам и динамике введённых данных. Это не медицинский ИИ, не диагноз и не рекомендация менять лечение.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp, bottom = 8.dp))
+        Text("Наблюдения по сохранённым данным. Они не устанавливают причины изменений, не являются диагнозом и не заменяют врача.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp, bottom = 8.dp))
         insights.forEach { Text("• $it", color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp)) }
         Text("Отметок приёма препаратов за всё время: ${intakes.size}", color = Mint, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
     } }
@@ -918,7 +977,7 @@ data class BackupPayload(
 )
 
 
-@Composable private fun AboutAppScreen(version: String, updateEnabled: Boolean, onUpdateEnabled: (Boolean) -> Unit, updateStatus: String, checking: Boolean, updateTag: String?, onCheck: () -> Unit, onErase: () -> Unit, busy: Boolean) {
+@Composable private fun AboutAppScreen(version: String, updateEnabled: Boolean, onUpdateEnabled: (Boolean) -> Unit, updateStatus: String, checking: Boolean, updateTag: String?, onCheck: () -> Unit, onErase: () -> Unit, busy: Boolean, onRemoveLegacyModel: (() -> Unit)? = null) {
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val context = androidx.compose.ui.platform.LocalContext.current
     var erase by remember { mutableStateOf(false) }
@@ -986,7 +1045,7 @@ data class BackupPayload(
         }
         item {
             AboutInfoCard("Важное медицинское предупреждение",
-                "Приложение не является медицинским изделием, медицинской организацией или заменой консультации врача. Оно не предназначено для диагностики, лечения, профилактики заболеваний или принятия решений о назначении, отмене и изменении дозировок лекарств. Графики, средние значения, распознавание текста и ответы встроенного помощника могут содержать ошибки и не должны использоваться как единственное основание для медицинских решений. При ухудшении самочувствия обратитесь за медицинской помощью; при неотложном состоянии вызовите экстренную службу.")
+                "Приложение не является медицинским изделием, медицинской организацией или заменой консультации врача. Оно не предназначено для диагностики, лечения, профилактики заболеваний или принятия решений о назначении, отмене и изменении дозировок лекарств. Графики, средние значения, распознавание текста и персональная аналитика могут содержать ошибки и не должны использоваться как единственное основание для медицинских решений. При ухудшении самочувствия обратитесь за медицинской помощью; при неотложном состоянии вызовите экстренную службу.")
         }
         item {
             AboutInfoCard("Совместимость",
@@ -997,10 +1056,9 @@ data class BackupPayload(
                 "Записи дневника, список препаратов, напоминания и журнал приёма сохраняются в локальной зашифрованной базе SQLCipher. Ключ защищён Android Keystore. Для переноса на другое устройство нужна резервная копия. Отдельно хранимые фотографии, PDF и экспортированные отчёты не шифруются этой базой. Приложение не предоставляет разработчику доступ к этим записям через личный кабинет. По выбору пользователя файлы резервных копий и отчёты могут сохраняться или передаваться через другие приложения и сервисы — их обработка регулируется правилами соответствующих сервисов. Языковые файлы OCR входят в APK; фотографии и результаты распознаются локально, без отправки по сети. При подключении Health Connect чтение отдельных показателей возможно только после выдачи пользователем соответствующих разрешений.")
         }
         item {
-            AboutInfoCard("Необязательная локальная нейросеть",
-                "Модель Qwen2.5 1.5B устанавливается только по вашему желанию и не входит в APK. Без неё доступны дневник, напоминания, архив, OCR и встроенные расчёты. При загрузке модели в браузере внешний сайт может получать IP-адрес. Импортированный файл проверяется по контрольной сумме и хранится в закрытом каталоге приложения. Модель определяет тему запроса локально, не получает базу дневника и не требует API-ключа. Файл модели можно удалить отдельно; он не включается в резервную копию. Автоматическую проверку стабильных обновлений через GitHub можно отключить. Медицинские записи в запросе обновлений не передаются.")
-        }
-        item {
+            AboutInfoCard("Персональная аналитика",
+                "Расчёты выполняются на устройстве по сохранённым записям. Интернет и отдельная нейросеть для них не нужны. Сравнение периодов отражает измерения, а не причину изменений.")
+            if (onRemoveLegacyModel != null) OutlinedButton(onClick = onRemoveLegacyModel, modifier = Modifier.fillMaxWidth()) { Text("Освободить память от прежней нейросети") }
             AboutInfoCard("Ответственность и ограничения",
                 "Пользователь самостоятельно проверяет правильность введённых данных, распознанного текста, расчётов и экспортированных отчётов. Разработчик не гарантирует абсолютную точность, полноту, бесперебойную работу или пригодность приложения для конкретной медицинской задачи. В пределах, допускаемых применимым законодательством, разработчик не отвечает за решения, принятые исключительно на основании информации приложения, ошибки исходных данных, потерю данных вследствие действий пользователя, неисправности устройства или сторонних сервисов. Этот раздел не ограничивает права потребителя и не исключает ответственность, которую нельзя ограничить по закону.")
         }
