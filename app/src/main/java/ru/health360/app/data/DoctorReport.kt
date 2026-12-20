@@ -21,17 +21,22 @@ internal object DoctorReport {
         require(days in setOf(0, 7, 14, 30, 90, 365))
         val current = Instant.ofEpochMilli(now).atZone(zone)
         val start = if (days == 0) 0L else current.toLocalDate().minusDays(days.toLong() - 1).atStartOfDay(zone).toInstant().toEpochMilli()
-        val rows = payload.measurements.filter { it.measuredAt in start..now }.sortedByDescending { it.measuredAt }
-        val intakes = payload.intakes.filter { it.takenAt in start..now }.sortedByDescending { it.takenAt }
+        val rows = payload.measurements.filter { it.measuredAt in start..now }.sortedBy { it.measuredAt }
+        val events = ReportMeasurements.events(rows)
         val formatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
         fun date(t: Long) = Instant.ofEpochMilli(t).atZone(zone).format(formatter)
         fun fmt(v: Double) = if (v % 1.0 == 0.0) String.format(Locale.ROOT, "%.0f", v) else String.format(Locale.forLanguageTag("ru"), "%.1f", v)
-        fun value(m: Measurement) = fmt(m.value1) + (m.value2?.let { "/" + fmt(it) } ?: "") + " " + m.unit
+        fun value(m: Measurement): String {
+            fun display(v: Double) = if (m.type == "Давление" || m.type == "Пульс") HealthValueFormat.vital(v) else fmt(v)
+            return display(m.value1) + (m.value2?.let { "/" + display(it) } ?: "") + " " + m.unit
+        }
+        fun note(m: Measurement) = m.note.takeUnless { it.isBlank() || (m.type == "Пульс" && it == ReportMeasurements.linkedPulseNote) }
         return buildList {
             add(Line("Отчёт для врача", true))
             add(Line("Сформирован: " + date(now)))
             add(Line(if (days == 0) "Период: вся история до " + date(now) else "Период: " + date(start) + " — " + date(now)))
-            add(Line("Измерений: ${rows.size}"))
+            add(Line("Событий измерения: ${events.size}"))
+            add(Line("Измерений давления: ${rows.count { it.type == "Давление" && it.value2 != null }}"))
             val bp = rows.filter { it.type == "Давление" && it.value2 != null && it.value1.isFinite() && it.value2!!.isFinite() }
             if (bp.isNotEmpty()) {
                 add(Line("Среднее давление: ${bp.map { it.value1 }.average().roundToInt()}/${bp.map { it.value2!! }.average().roundToInt()} мм рт. ст. (n=${bp.size})"))
@@ -41,16 +46,23 @@ internal object DoctorReport {
             if (pulse.isNotEmpty()) add(Line("Средний пульс: ${pulse.map { it.value1 }.average().roundToInt()} уд/мин (n=${pulse.size})"))
             add(Line("Измерения", true))
             if (rows.isEmpty()) add(Line("Нет записей за выбранный период."))
-            rows.forEach { add(Line(date(it.measuredAt) + " | " + it.type + ": " + value(it) + if (it.note.isBlank()) "" else " | " + it.note)) }
+            events.forEach { event ->
+                val m = event.measurement
+                add(Line(buildString {
+                    append(date(m.measuredAt)).append(" | ").append(m.type).append(": ").append(value(m))
+                    event.linkedPulse?.let { append(" | Пульс: ").append(value(it)) }
+                    note(m)?.let { append(" | ").append(it) }
+                    event.linkedPulse?.let { pulse -> note(pulse)?.let { append(" | ").append(it) } }
+                }))
+            }
             if (includeMeds) {
                 add(Line("Препараты — текущий список", true))
-                if (payload.medicines.isEmpty()) add(Line("Нет записей."))
-                payload.medicines.sortedBy { it.name }.forEach { med ->
-                    add(Line(listOf(med.name, med.dose, if (med.active) "активен" else "неактивен", med.schedule, med.instructions).filter { it.isNotBlank() }.joinToString(" | ")))
+                val active = payload.medicines.filter { it.active }.sortedBy { it.name }
+                if (active.isEmpty()) add(Line("Нет активных препаратов."))
+                active.forEach { med ->
+                    add(Line(listOf(med.name, med.dose, med.schedule, med.instructions)
+                        .filter { it.isNotBlank() }.joinToString(" | ")))
                 }
-                add(Line("Журнал приёма за период", true))
-                if (intakes.isEmpty()) add(Line("Нет отметок за выбранный период."))
-                intakes.forEach { add(Line(listOf(date(it.takenAt), it.medicineName, it.dose, it.note).filter { it.isNotBlank() }.joinToString(" | "))) }
             }
             add(Line("Данные внесены пользователем. Отчёт не является медицинским заключением."))
         }
