@@ -86,3 +86,31 @@ internal fun MedicationScheduleEditor(initial:Medicine?,onDismiss:()->Unit,onSav
         }){Text("Сохранить")}
     },dismissButton={TextButton(onClick=onDismiss){Text("Отмена")}})
 }
+
+/** A manual intake is an observed event, not an automatic copy of a planned dose. */
+@Composable
+internal fun ManualIntakeDialog(medicine:Medicine,onDismiss:()->Unit,onConfirm:(Medicine)->Unit) {
+    val slots=remember(medicine){MedicationSchedules.decode(medicine.structuredSchedule)?.slots.orEmpty()}
+    var actualDose by rememberSaveable { mutableStateOf(if(slots.isEmpty())medicine.dose else "") }
+    var selected by rememberSaveable { mutableStateOf<Int?>(null) }
+    var acknowledged by rememberSaveable { mutableStateOf(false) }
+    AlertDialog(onDismissRequest=onDismiss,title={Text("Подтвердить приём")},text={
+        Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Text(medicine.name,style=MaterialTheme.typography.titleMedium)
+            Text("Отметьте только фактически принятый препарат.")
+            slots.forEach{slot->
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    RadioButton(selected=selected==slot.minuteOfDay,onClick={selected=slot.minuteOfDay;actualDose=slot.dose;acknowledged=false})
+                    Text("${slot.time} · ${slot.dose.ifBlank{"Доза не указана"}}")
+                }
+            }
+            OutlinedTextField(actualDose,{actualDose=it.take(1024);selected=null;acknowledged=false},
+                modifier=Modifier.fillMaxWidth(),label={Text("Фактическая доза (если известна)")})
+            Row(verticalAlignment=Alignment.CenterVertically){
+                Checkbox(checked=acknowledged,onCheckedChange={acknowledged=it})
+                Text("Препарат принят")
+            }
+        }
+    },confirmButton={TextButton(enabled=acknowledged,onClick={if(acknowledged){acknowledged=false;onConfirm(medicine.copy(dose=actualDose.trim()))}}){Text("Подтвердить")}},
+        dismissButton={TextButton(onClick=onDismiss){Text("Отмена")}})
+}
