@@ -130,13 +130,14 @@ internal object XlsxReport {
             append(row(n,text("A$n","Отчёт не является медицинским заключением")))
         }
         val active = if (includeMeds) payload.medicines.filter { it.active }.sortedBy { it.name } else emptyList()
+        val medicationRows = active.flatMap(MedicationSchedules::reportRows)
         val meds = buildString {
             append(row(1,text("A1","МОЁ ЗДОРОВЬЕ · Препараты",2)))
             append(row(2,text("A2",if(includeMeds) "Текущий список" else "Список не включён по выбору пользователя")))
             append(header(listOf("Препарат","Разовая доза","Время","Кратность / схема","Комментарий")))
-            active.forEachIndexed { i, m ->
+            medicationRows.forEachIndexed { i, m ->
                 val n = i+4
-                append(row(n,text("A$n",m.name)+text("B$n",m.dose)+text("C$n","—")+text("D$n",m.schedule)+text("E$n",m.instructions)))
+                append(row(n,text("A$n",m.name)+text("B$n",m.dose)+text("C$n",m.time)+text("D$n",m.frequency)+text("E$n",m.comment)))
             }
         }
         ZipOutputStream(output).use { zip ->
@@ -149,7 +150,7 @@ internal object XlsxReport {
             entry("xl/_rels/workbook.xml.rels",xml+"""<Relationships xmlns="$packageRel">"""+(1..3).joinToString(""){"""<Relationship Id="rId$it" Type="$rel/worksheet" Target="worksheets/sheet$it.xml"/>"""}+"""<Relationship Id="rId4" Type="$rel/styles" Target="styles.xml"/></Relationships>""")
             entry("xl/styles.xml",styles())
             entry("xl/worksheets/sheet1.xml",sheet(listOf(50,22,18,18),summary))
-            entry("xl/worksheets/sheet2.xml",sheet(listOf(32,22,16,36,45),meds,"A3:E${maxOf(4,active.size+3)}"))
+            entry("xl/worksheets/sheet2.xml",sheet(listOf(32,22,16,36,45),meds,"A3:E${maxOf(4,medicationRows.size+3)}"))
             entry("xl/worksheets/sheet3.xml",sheet(listOf(15,12,16,16,13,16,24,16,16,16,42),measures,"A3:K$last",condition))
         }
     }
