@@ -160,6 +160,7 @@ class BootReceiver : BroadcastReceiver() {
             try {
                 val reminders = HealthDatabase.get(context).dao().exportReminders()
                 ReminderScheduler.scheduleAll(context, reminders)
+                MedicationAlarm.reschedule(context, HealthDatabase.get(context).dao().exportMedicines())
             } catch (_: Exception) {
                 // A failed database open must never trigger guessed reminders.
             } finally { pending.finish() }
