@@ -53,6 +53,21 @@ internal data class PreparedReport(
         }
         context.startActivity(intent)
     }
+    /** Return the PDF generated from the same immutable data and period, never a new diary snapshot. */
+    fun printableCopy(): PreparedReport? {
+        if (format == ReportFormat.PDF) return this
+        val pdf = File(file.parentFile, file.nameWithoutExtension + ".pdf")
+        if (!pdf.isFile || pdf.length() == 0L) return null
+        return runCatching {
+            require(pdf.canonicalFile == pdf.absoluteFile)
+            val pages = android.graphics.pdf.PdfRenderer(
+                ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY)
+            ).use { it.pageCount }
+            require(pages > 0)
+            PreparedReport(pdf, ReportFormat.PDF, period, events, pages)
+        }.getOrNull()
+    }
+
     fun print(context: Context) {
         require(format==ReportFormat.PDF)
         val manager=context.getSystemService(Context.PRINT_SERVICE) as PrintManager
@@ -127,6 +142,19 @@ internal object ReportPreparation {
                 }
             }
             check(file.length()>0L)
+            // Prepare the optional printable PDF from exactly the same data, time and filters.
+            // A PDF generation error must not prevent a valid CSV/XLSX export.
+            if (format != ReportFormat.PDF) {
+                val companion = File(directory, file.nameWithoutExtension + ".pdf")
+                try {
+                    val count = companion.outputStream().use { out ->
+                        CompactDoctorPdf.write(context, payload, days, now, includeMeds, zone, out)
+                    }
+                    check(count > 0 && companion.length() > 0L)
+                } catch (_: Exception) {
+                    companion.delete()
+                }
+            }
             directory.setLastModified(System.currentTimeMillis())
             return PreparedReport(file,format,period,ReportMeasurements.events(rows).size,pages)
         } catch(e:Throwable) { directory.deleteRecursively(); throw e }
