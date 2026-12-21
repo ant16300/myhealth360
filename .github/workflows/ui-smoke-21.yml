@@ -25,10 +25,30 @@ jobs:
             size: '720x1280'
             density: 320
             font: '1.3'
+            night: default
+            navigation: default
+            suffix: ''
           - api: 35
             size: '1080x2400'
             density: 420
             font: '1.5'
+            night: 'no'
+            navigation: threebutton
+            suffix: ''
+          - api: 35
+            size: '1080x2400'
+            density: 420
+            font: '1.5'
+            night: 'yes'
+            navigation: threebutton
+            suffix: '-system-dark'
+          - api: 36
+            size: '1080x2340'
+            density: 420
+            font: '1.3'
+            night: 'yes'
+            navigation: gestural
+            suffix: '-gesture-dark'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -64,6 +84,8 @@ jobs:
             adb shell wm size | grep -F 'Physical size: ${{ matrix.size }}'
             adb shell wm density | grep -F 'Physical density: ${{ matrix.density }}'
             adb shell settings put system font_scale ${{ matrix.font }}
+            if [ '${{ matrix.night }}' != default ]; then adb shell cmd uimode night '${{ matrix.night }}'; adb shell cmd uimode night | tee ui-mode.log; grep -F '${{ matrix.night }}' ui-mode.log; fi
+            if [ '${{ matrix.navigation }}' != default ]; then adb shell cmd overlay enable-exclusive --category --user 0 'com.android.internal.systemui.navbar.${{ matrix.navigation }}'; adb shell cmd overlay list --user 0 | tee nav-overlays.log; grep -F '[x] com.android.internal.systemui.navbar.${{ matrix.navigation }}' nav-overlays.log; fi
             adb install --no-incremental app/build/outputs/apk/debug/app-debug.apk
             adb install -t --no-incremental app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             adb shell am instrument -w -e class ru.health360.app.UiNavigationSmokeTest ru.health360.app.test/androidx.test.runner.AndroidJUnitRunner > ui-test.log
@@ -74,8 +96,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ui-smoke-api-${{ matrix.api }}
+          name: ui-smoke-api-${{ matrix.api }}${{ matrix.suffix }}
           path: |
             ui-test.log
+            ui-mode.log
+            nav-overlays.log
             ui-review/
           if-no-files-found: warn
