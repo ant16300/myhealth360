@@ -103,6 +103,21 @@ class PreparedReportTest {
                 assertEquals(report.period, restored.period)
                 assertEquals(report.events, restored.events)
                 assertEquals(report.pages, restored.pages)
+                val printable = requireNotNull(restored.printableCopy())
+                assertEquals(ReportFormat.PDF, printable.format)
+                assertEquals(report.period, printable.period)
+                assertEquals(report.events, printable.events)
+                assertEquals(report.file.parentFile, printable.file.parentFile)
+                assertTrue(requireNotNull(printable.pages) > 0)
+                assertTrue(printable.file.isFile)
+                val pdfRestored = requireNotNull(ReportPreparation.restoreReference(ctx, ReportPreparation.saveReference(printable)))
+                assertEquals(printable.file, pdfRestored.file)
+                assertEquals(printable.pages, pdfRestored.pages)
+                if (format != ReportFormat.PDF) {
+                    assertTrue(printable.file.delete())
+                    assertNull(restored.printableCopy())
+                    assertTrue(report.file.isFile)
+                }
                 assertNull(ReportPreparation.restoreReference(ctx, android.os.Bundle(saved).apply {
                     putString("directory", "../")
                 }))
