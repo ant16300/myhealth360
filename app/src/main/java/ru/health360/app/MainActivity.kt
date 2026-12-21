@@ -774,7 +774,18 @@ class MainActivity : ComponentActivity() {
                 if(report.format==ReportFormat.PDF)runCatching{report.print(context)}.onFailure{
                     Toast.makeText(context,"Печать недоступна. Сохраните или отправьте PDF.",Toast.LENGTH_LONG).show()
                 }
-                else prepareReport(ReportFormat.PDF,reportDays,reportIncludeMeds)
+                else if(!reportBusy) {
+                    reportBusy=true
+                    scope.launch {
+                        try {
+                            val pdf=withContext(Dispatchers.IO) { report.printableCopy() }
+                            if(pdf!=null) {
+                                previewReport=false
+                                readyReport=pdf
+                            } else Toast.makeText(context,"PDF для печати недоступен. Исходный отчёт можно сохранить или отправить.",Toast.LENGTH_LONG).show()
+                        } finally { reportBusy=false }
+                    }
+                }
             },
             onSave={
                 val intent=Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
