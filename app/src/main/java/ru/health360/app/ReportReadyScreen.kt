@@ -72,6 +72,9 @@ internal fun PdfPreview(report:PreparedReport,onClose:()->Unit) {
         },confirmButton={TextButton(onClick=onClose){Text("Закрыть")}})
 }
 
+// The pinned Compose Foundation version marks the canPan overload experimental.
+// Keep the opt-in local to the PDF gesture handler.
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun PdfPreviewPage(report:PreparedReport,index:Int) {
     var bitmap by remember(report.file,index){mutableStateOf<Bitmap?>(null)}
