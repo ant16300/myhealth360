@@ -159,9 +159,9 @@ internal object CompactDoctorPdf {
             if (records.isEmpty()) add(line("Нет записей за выбранный период."))
         }
         val medBlock = if (includeMeds) medicationBands(meds,col) else emptyList()
-        val repeatMeds = medBlock.isNotEmpty() && height(medBlock) <= 235f
+        val compactMeds = medBlock.isNotEmpty() && height(medBlock) <= 235f
         val summaryEnd = place(page,summary,left,y,col)
-        if (repeatMeds) {
+        if (compactMeds) {
             val medEnd = place(page,medBlock,left+col+gap,y,col)
             page.separator = y to maxOf(summaryEnd,medEnd)
             y = maxOf(summaryEnd,medEnd)+10f
@@ -203,7 +203,6 @@ internal object CompactDoctorPdf {
             if(column==0) { column=1; at=columnTop }
             else {
                 page=newPage(); column=0; columnTop=top
-                if(repeatMeds) columnTop=place(page,medBlock,left+col+gap,top,col)+10f
                 at=columnTop
             }
         }
@@ -220,7 +219,7 @@ internal object CompactDoctorPdf {
             val dateBand=Band(listOf(cell(day.format(dateFormat),col,bold=true)),2f,true)
             val bands=dayEvents.flatMap { measurementBands(it,zone) }
             val groupHeight=dateBand.height+height(bands)
-            val possible=bottom-top-(if(repeatMeds)height(medBlock)+10f else 0f)-headerHeight
+            val possible=bottom-top-headerHeight
             while (true) {
                 val requiredHeader=if(rangeIndex==null)headerHeight else 0f
                 if ((groupHeight<=possible && at+requiredHeader+groupHeight>bottom) ||
