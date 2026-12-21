@@ -43,6 +43,9 @@ internal object XlsxReport {
         if (filter != null) append("""<pane ySplit="3" topLeftCell="A4" activePane="bottomLeft" state="frozen"/>""")
         append("</sheetView></sheetViews>").append(columns(widths)).append("<sheetData>").append(rows).append("</sheetData>")
         filter?.let { append("""<autoFilter ref="$it"/>""") }
+        // Keep the title and selected period readable without widening the data columns.
+        val endColumn = ('A'.code + widths.size - 1).toChar()
+        append("""<mergeCells count="2"><mergeCell ref="A1:${endColumn}1"/><mergeCell ref="A2:${endColumn}2"/></mergeCells>""")
         append(conditional).append("""<pageMargins left="0.35" right="0.35" top="0.5" bottom="0.5" header="0.2" footer="0.2"/>""")
         append("""<pageSetup paperSize="9" orientation="landscape"/></worksheet>""")
     }
