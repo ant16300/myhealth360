@@ -59,7 +59,10 @@ internal data class PreparedReport(
         val pdf = File(file.parentFile, file.nameWithoutExtension + ".pdf")
         if (!pdf.isFile || pdf.length() == 0L) return null
         return runCatching {
-            require(pdf.canonicalFile == pdf.absoluteFile)
+            // Android may expose the same private cache under /data/user/0 and /data/data.
+            // Normalize the directory, but reject a companion redirected to any other path.
+            val expected = File(requireNotNull(file.parentFile).canonicalFile, pdf.name)
+            require(pdf.canonicalFile == expected)
             val pages = android.graphics.pdf.PdfRenderer(
                 ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY)
             ).use { it.pageCount }
