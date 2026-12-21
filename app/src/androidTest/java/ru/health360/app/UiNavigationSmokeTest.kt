@@ -154,6 +154,63 @@ class UiNavigationSmokeTest {
         capture("12-about")
         tap("Главная")
         visible("Главная")
+        verifyReportPreviewScroll()
+    }
+
+    private fun verifyReportPreviewScroll() {
+        val dao = HealthDatabase.get(context).dao()
+        val ids = mutableListOf<Long>()
+        try {
+            // Fixed synthetic values; no user records are modified or exported.
+            val now = System.currentTimeMillis() - 60_000L
+            runBlocking {
+                repeat(150) { index ->
+                    ids += dao.addMeasurement(ru.health360.app.data.Measurement(
+                        type = "Давление", value1 = 128.0, value2 = 78.0,
+                        unit = "мм рт. ст.", measuredAt = now - index * 3_600_000L))
+                }
+            }
+            openMore("Аналитика", "Аналитика")
+            // The report button can sit below the fold on compact screens.
+            repeat(10) {
+                if (!device.hasObject(By.text("Отчёт врачу"))) {
+                    device.swipe(device.displayWidth / 2, device.displayHeight * 7 / 10,
+                        device.displayWidth / 2, device.displayHeight * 4 / 10, 70)
+                    device.waitForIdle(2_000)
+                }
+            }
+            tap("Отчёт врачу")
+            tap("Сформировать отчёт")
+            visible("Отчёт готов")
+            tap("Посмотреть отчёт")
+            visible("Страница 1")
+            val image = requireNotNull(device.wait(Until.findObject(By.desc("Страница 1")), 10_000)) {
+                "First PDF page did not render"
+            }
+            val bounds = image.visibleBounds
+            assertTrue("PDF viewport too small for scroll test", bounds.height() > 80)
+            var reachedSecondPage = false
+            repeat(12) {
+                if (!reachedSecondPage) {
+                    if (device.hasObject(By.text("Страница 2"))) {
+                        reachedSecondPage = true
+                    } else {
+                        // Start inside the page image, not its heading or dialog buttons.
+                        assertTrue(device.swipe(bounds.centerX(), bounds.bottom - bounds.height() / 8,
+                            bounds.centerX(), bounds.top + bounds.height() / 8, 65))
+                        device.waitForIdle(2_000)
+                    }
+                }
+            }
+            assertTrue("Single-finger scroll did not reach page 2",
+                reachedSecondPage || device.hasObject(By.text("Страница 2")))
+            tap("Закрыть")
+            tap("Готово")
+        } finally {
+            runBlocking {
+                dao.exportMeasurements().filter { it.id in ids }.forEach { dao.deleteMeasurement(it) }
+            }
+        }
     }
 
     @Test fun homeSummaryCardsNavigateFromDifferentPartsOfTheirSurface() {
