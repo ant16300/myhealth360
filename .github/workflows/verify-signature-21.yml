@@ -138,6 +138,23 @@ jobs:
           name: signed-verification-evidence-only
           path: signed-evidence/
           if-no-files-found: warn
+      - name: Prepare signed 2.1.0 candidate for owner acceptance only
+        if: success() && github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          grep -F "package: name='ru.health360.app' versionCode='19' versionName='2.1.0'" signed-evidence/candidate-badging.txt
+          mkdir -p owner-acceptance
+          cp app/build/outputs/apk/release/app-release.apk owner-acceptance/moe-zdorovie-2.1.0.apk
+          (cd owner-acceptance && sha256sum moe-zdorovie-2.1.0.apk > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+          printf '%s\n' "$GITHUB_SHA" > owner-acceptance/COMMIT.txt
+          printf '%s\n' 'Internal acceptance candidate. Not approved for publication. Test backup and migration before distributing.' > owner-acceptance/README.txt
+      - uses: actions/upload-artifact@v4
+        if: success() && github.event_name == 'workflow_dispatch'
+        with:
+          name: owner-acceptance-2.1.0-not-for-publication
+          path: owner-acceptance/
+          if-no-files-found: error
+          retention-days: 7
       - name: Remove unpublished candidate
         if: always()
         run: rm -f app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/verify-21.jks"
