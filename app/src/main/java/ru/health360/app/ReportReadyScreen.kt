@@ -4,7 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -20,7 +21,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -97,17 +99,26 @@ private fun PdfPreviewPage(report:PreparedReport,index:Int) {
         Text("Страница ${index+1}",style=MaterialTheme.typography.labelSmall)
         val current=bitmap
         if(current!=null) {
+            var viewport by remember(current) { mutableStateOf(IntSize.Zero) }
+            val transform = rememberTransformableState { zoom, pan, _ ->
+                scale = (scale * zoom).coerceIn(1f, 4f)
+                val maxX = viewport.width * (scale - 1f) / 2f
+                val maxY = viewport.height * (scale - 1f) / 2f
+                offsetX = (offsetX + pan.x).coerceIn(-maxX, maxX)
+                offsetY = (offsetY + pan.y).coerceIn(-maxY, maxY)
+            }
             Box(Modifier.fillMaxWidth().aspectRatio(current.width.toFloat()/current.height)
+                .onSizeChanged { size ->
+                    viewport = size
+                    val maxX = size.width * (scale - 1f) / 2f
+                    val maxY = size.height * (scale - 1f) / 2f
+                    offsetX = offsetX.coerceIn(-maxX, maxX)
+                    offsetY = offsetY.coerceIn(-maxY, maxY)
+                }
                 .graphicsLayer { clip=true }
-                .pointerInput(current) {
-                    detectTransformGestures { _,pan,zoom,_ ->
-                        scale=(scale*zoom).coerceIn(1f,4f)
-                        val maxX=size.width*(scale-1f)/2f
-                        val maxY=size.height*(scale-1f)/2f
-                        offsetX=(offsetX+pan.x).coerceIn(-maxX,maxX)
-                        offsetY=(offsetY+pan.y).coerceIn(-maxY,maxY)
-                    }
-                }) {
+                // At normal size a single-finger drag must scroll the report,
+                // not be swallowed by the page. Pinch remains available.
+                .transformable(state = transform, canPan = { scale > 1f }, lockRotationOnZoomPan = true)) {
                 Image(current.asImageBitmap(),"Страница ${index+1}",modifier=Modifier.fillMaxSize()
                     .graphicsLayer { scaleX=scale;scaleY=scale;translationX=offsetX;translationY=offsetY })
             }
