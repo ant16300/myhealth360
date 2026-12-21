@@ -69,6 +69,7 @@ fun LabPhotoScreen(dao: HealthDao) {
         busy = true
         status = "Распознаю текст на устройстве…"
         scope.launch {
+            var keepReviewedFile = false
             try {
                 val result = withContext(Dispatchers.IO) {
                     labOcrMutex.withLock {
@@ -104,9 +105,7 @@ fun LabPhotoScreen(dao: HealthDao) {
                                 tess.getUTF8Text()?.trim().orEmpty()
                             }
                             currentCoroutineContext().ensureActive()
-                            candidates.maxByOrNull { text ->
-                                text.length + text.count { it.isDigit() } * 3 + text.count { it.isLetter() }
-                            }.orEmpty()
+                            LabPhotoPrivacy.selectOcrText(candidates)
                         } finally {
                             runCatching { api?.recycle() }
                             runCatching { ocrBitmap?.recycle() }
@@ -114,18 +113,24 @@ fun LabPhotoScreen(dao: HealthDao) {
                         }
                     }
                 }
-                privacyWarning = LabPhotoPrivacy.sensitiveText(result)
-                recognizedText = if (privacyWarning) "" else result
-                parsed = if (privacyWarning) emptyList() else parseLabMarkers(result)
+                privacyWarning = result.privacyWarning
+                recognizedText = result.text
+                parsed = if (privacyWarning) emptyList() else parseLabMarkers(result.text)
                 saved = false
-                if (privacyWarning) { file.delete(); reviewedFile = null }
-                status = if (privacyWarning) "В тексте возможны лишние персональные данные. Обрежьте фото иначе или введите результаты вручную. Ничего не сохранено." else if (result.isBlank()) "Текст не найден. Попробуйте фото без бликов, строго сверху и в хорошем фокусе."
+                keepReviewedFile = !privacyWarning && result.text.isNotBlank()
+                status = if (privacyWarning) "В тексте возможны лишние персональные данные. Обрежьте фото иначе или введите результаты вручную. Ничего не сохранено." else if (result.text.isBlank()) "Текст не найден. Попробуйте фото без бликов, строго сверху и в хорошем фокусе."
                     else "Распознавание завершено. Обязательно сверьте цифры, запятые, единицы и референсы с оригиналом."
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 status = "Не удалось распознать документ. Выберите другое фото или введите результаты вручную."
             } finally {
+                // A failed, empty or rejected OCR result cannot be saved.
+                // Do not retain its temporary medical image until the screen is closed.
+                if (!keepReviewedFile) {
+                    file.delete()
+                    if (reviewedFile == file) reviewedFile = null
+                }
                 busy = false
             }
         }

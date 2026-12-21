@@ -96,7 +96,7 @@ internal object LabPhotoPrivacy {
     /** A post-OCR warning, not proof that personal details were found or absent. */
     fun sensitiveText(text:String):Boolean {
         val patterns=listOf(
-            Regex("""\b(?:паспорт|снилс|полис|адрес|телефон|фио|ф\.и\.о\.|банковская карта)\b""",RegexOption.IGNORE_CASE),
+            Regex("""(?<![\p{L}\p{N}_])(?:паспорт|снилс|полис|адрес|телефон|фио|ф\.\s*и\.\s*о\.?|банковская\s+карта)(?![\p{L}\p{N}_])""",RegexOption.IGNORE_CASE),
             Regex("""\b\d{3}[- ]\d{3}[- ]\d{3}[- ]\d{2}\b"""),
             Regex("""\b(?:\d[ -]?){16}\b"""),
             Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"""),
@@ -104,6 +104,17 @@ internal object LabPhotoPrivacy {
         )
         return patterns.any{it.containsMatchIn(text)}
     }
+    data class OcrText(val text: String, val privacyWarning: Boolean)
+
+    /** Do not discard a privacy warning merely because another OCR pass scores higher. */
+    fun selectOcrText(candidates: List<String>): OcrText {
+        if (candidates.any(::sensitiveText)) return OcrText("", true)
+        val selected = candidates.maxByOrNull { text ->
+            text.length + text.count { it.isDigit() } * 3 + text.count { it.isLetter() }
+        }.orEmpty()
+        return OcrText(selected, false)
+    }
+
     fun prune(context:Context) {
         val cutoff=System.currentTimeMillis()-24*60*60_000L
         File(context.cacheDir,"lab-preview").listFiles()?.filter{it.name.startsWith("lab-")&&it.lastModified()<cutoff}?.forEach{it.delete()}

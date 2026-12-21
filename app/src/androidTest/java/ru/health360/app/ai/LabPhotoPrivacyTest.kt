@@ -33,6 +33,25 @@ class LabPhotoPrivacyTest {
         } finally { root.deleteRecursively() }
     }
 
+    @Test fun privacyWarningFromAnyOcrPassBlocksAllRecognizedText() {
+        val safe = "Глюкоза 5,1 ммоль/л 3,9–6,1"
+        val longer = "$safe\nХолестерин 4,2 ммоль/л 3,0–5,0"
+        for (sensitive in listOf("Ф.И.О.: ТЕСТ", "Ф. И. О. ТЕСТ", "ФИО: ТЕСТ",
+            "Паспорт 0000 000000", "example@example.invalid")) {
+            assertTrue(sensitive, LabPhotoPrivacy.sensitiveText(sensitive))
+            for (passes in listOf(listOf(longer, sensitive), listOf(sensitive, longer))) {
+                val selected = LabPhotoPrivacy.selectOcrText(passes)
+                assertTrue(selected.privacyWarning)
+                assertEquals("", selected.text)
+            }
+        }
+        assertFalse(LabPhotoPrivacy.sensitiveText("Фиолетовый показатель"))
+        val selected = LabPhotoPrivacy.selectOcrText(listOf(safe, longer))
+        assertFalse(selected.privacyWarning)
+        assertEquals(longer, selected.text)
+        assertEquals("", LabPhotoPrivacy.selectOcrText(emptyList()).text)
+    }
+
     @Test fun qualityChecksAndMetadataFreeCrop() {
         val ctx=InstrumentationRegistry.getInstrumentation().targetContext
         val source=Bitmap.createBitmap(1200,1600,Bitmap.Config.ARGB_8888)
