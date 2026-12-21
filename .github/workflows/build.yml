@@ -199,6 +199,23 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: bash ci/check-clean-install.sh
+      - name: Verify medication table appears only on first PDF page
+        run: |
+          command -v pdftotext >/dev/null || (sudo apt-get update && sudo apt-get install -y poppler-utils)
+          python3 - <<'PY'
+          import pathlib, subprocess
+          file = pathlib.Path("report-review/multipage.pdf")
+          assert file.is_file(), file
+          text = subprocess.check_output(["pdftotext", "-layout", str(file), "-"]).decode("utf-8")
+          pages = [p for p in text.split("\f") if p.strip()]
+          assert len(pages) > 1, "Expected a multi-page report"
+          assert "Принимаемые препараты" in pages[0]
+          for page in pages[1:]:
+              assert "Принимаемые препараты" not in page
+              assert "Тестовый препарат" not in page
+              assert "Время" in page
+          print("Medication list appears once; measurement headers preserved:", len(pages), "pages")
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: synthetic-report-review
