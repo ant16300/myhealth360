@@ -95,6 +95,23 @@ class PreparedReportTest {
                 reports+=report
                 assertEquals(1,report.events)
                 assertTrue(report.file.isFile)
+                // A recreated activity must recover the exact prepared file, not regenerate it.
+                val saved = ReportPreparation.saveReference(report)
+                val restored = requireNotNull(ReportPreparation.restoreReference(ctx, saved))
+                assertEquals(report.file.canonicalFile, restored.file.canonicalFile)
+                assertEquals(report.format, restored.format)
+                assertEquals(report.period, restored.period)
+                assertEquals(report.events, restored.events)
+                assertEquals(report.pages, restored.pages)
+                assertNull(ReportPreparation.restoreReference(ctx, android.os.Bundle(saved).apply {
+                    putString("directory", "../")
+                }))
+                assertNull(ReportPreparation.restoreReference(ctx, android.os.Bundle(saved).apply {
+                    putString("name", "../health360-encrypted.db")
+                }))
+                assertNull(ReportPreparation.restoreReference(ctx, android.os.Bundle(saved).apply {
+                    putInt("events", -1)
+                }))
                 assertEquals(format.mime,ctx.contentResolver.getType(report.uri(ctx)))
                 assertTrue(ctx.contentResolver.openInputStream(report.uri(ctx))!!.use { it.read() }>=0)
                 if(format==ReportFormat.PDF) assertTrue(requireNotNull(report.pages)>0)
