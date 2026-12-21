@@ -138,23 +138,31 @@ jobs:
           name: signed-verification-evidence-only
           path: signed-evidence/
           if-no-files-found: warn
-      - name: Prepare signed 2.1.0 candidate for owner acceptance only
-        if: success() && github.event_name == 'workflow_dispatch'
+      - name: Encrypt signed acceptance candidate for private transfer
+        if: success()
         run: |
           set -euo pipefail
           grep -F "package: name='ru.health360.app' versionCode='19' versionName='2.1.0'" signed-evidence/candidate-badging.txt
-          mkdir -p owner-acceptance
-          cp app/build/outputs/apk/release/app-release.apk owner-acceptance/moe-zdorovie-2.1.0.apk
-          (cd owner-acceptance && sha256sum moe-zdorovie-2.1.0.apk > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
-          printf '%s\n' "$GITHUB_SHA" > owner-acceptance/COMMIT.txt
-          printf '%s\n' 'Internal acceptance candidate. Not approved for publication. Test backup and migration before distributing.' > owner-acceptance/README.txt
+          umask 077
+          work="$RUNNER_TEMP/health-acceptance"
+          mkdir -p "$work/01_APK" encrypted-acceptance
+          cp app/build/outputs/apk/release/app-release.apk "$work/01_APK/moe-zdorovie-2.1.0.apk"
+          (cd "$work/01_APK" && sha256sum moe-zdorovie-2.1.0.apk > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+          printf '%s\n' "$GITHUB_SHA" > "$work/01_APK/COMMIT.txt"
+          cp -r signed-evidence "$work/05_Проверки"
+          printf '%s\n' 'Internal acceptance candidate. Not approved for publication.' > "$work/STATUS.txt"
+          (cd "$work" && zip -q -r "$RUNNER_TEMP/health-acceptance.zip" .)
+          # The repository is public. Never upload the unencrypted signed APK.
+          # Only the temporary public transport certificate is stored in the repository.
+          openssl cms -encrypt -binary -aes-256-gcm -in "$RUNNER_TEMP/health-acceptance.zip" -out encrypted-acceptance/acceptance.cms -outform DER release-package-2.1.0/acceptance-transport-cert.pem
+          (cd encrypted-acceptance && sha256sum acceptance.cms > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
-        if: success() && github.event_name == 'workflow_dispatch'
+        if: success()
         with:
-          name: owner-acceptance-2.1.0-not-for-publication
-          path: owner-acceptance/
+          name: encrypted-owner-acceptance-2.1.0
+          path: encrypted-acceptance/
           if-no-files-found: error
           retention-days: 7
       - name: Remove unpublished candidate
         if: always()
-        run: rm -f app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/verify-21.jks"
+        run: rm -rf -- "$RUNNER_TEMP/health-acceptance" "$RUNNER_TEMP/health-acceptance.zip" app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/verify-21.jks"
