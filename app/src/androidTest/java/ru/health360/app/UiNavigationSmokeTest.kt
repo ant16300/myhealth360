@@ -184,10 +184,21 @@ class UiNavigationSmokeTest {
             visible("Отчёт готов")
             tap("Посмотреть отчёт")
             visible("Страница 1")
-            val image = requireNotNull(device.wait(Until.findObject(By.desc("Страница 1")), 10_000)) {
+            val normal = By.desc("Страница 1, масштаб 100 %")
+            val zoomed = By.desc(java.util.regex.Pattern.compile("Страница 1, масштаб (10[1-9]|1[1-9][0-9]|[23][0-9]{2}|400) %"))
+            val image = requireNotNull(device.wait(Until.findObject(normal), 10_000)) {
                 "First PDF page did not render"
             }
-            val bounds = image.visibleBounds
+            image.pinchOpen(0.65f)
+            assertNotNull("Two-finger pinch did not enlarge the PDF page",
+                device.wait(Until.findObject(zoomed), 10_000))
+            // Reopening the report should reset the viewport without regenerating the PDF.
+            tap("Закрыть")
+            tap("Посмотреть отчёт")
+            val reset = requireNotNull(device.wait(Until.findObject(normal), 10_000)) {
+                "PDF preview did not restore the normal scale after reopening"
+            }
+            val bounds = reset.visibleBounds
             assertTrue("PDF viewport too small for scroll test", bounds.height() > 80)
             var reachedSecondPage = false
             repeat(12) {
