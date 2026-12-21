@@ -90,10 +90,22 @@ jobs:
           python3 ci/check-apk-size.py "$candidate" | tee signed-evidence/apk-inventory.txt
           sha256sum "$candidate" > signed-evidence/apk-sha256.txt
           "$tools_dir/aapt" dump permissions "$candidate" > signed-evidence/permissions.txt
-          if grep -F 'REQUEST_INSTALL_PACKAGES' signed-evidence/permissions.txt; then exit 1; fi
           python3 - <<'PY'
           from pathlib import Path
-          import zipfile
+          import re, zipfile
+          # Explicitly reviewed application and transitive AndroidX permissions.
+          # Any new permission requires a privacy review; do not silently grant it.
+          expected = {
+              "android.permission.INTERNET", "android.permission.POST_NOTIFICATIONS",
+              "android.permission.RECEIVE_BOOT_COMPLETED", "android.permission.health.READ_STEPS",
+              "android.permission.health.READ_SLEEP", "android.permission.WAKE_LOCK",
+              "android.permission.ACCESS_NETWORK_STATE", "android.permission.FOREGROUND_SERVICE",
+              "ru.health360.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+          }
+          permissions = Path("signed-evidence/permissions.txt").read_text()
+          actual = set(re.findall(r"^uses-permission(?:-sdk-\d+)?: name='([^']+)'", permissions, re.M))
+          assert actual == expected, f"Permission inventory changed: added={sorted(actual-expected)}, missing={sorted(expected-actual)}"
+          print("Signed APK permission inventory matches the reviewed list.")
           with zipfile.ZipFile("app/build/outputs/apk/release/app-release.apk") as z:
               entries = z.namelist()
               assert len(entries) == len(set(entries))
