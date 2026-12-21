@@ -69,22 +69,57 @@ def tap(label):
     time.sleep(0.45)
 
 
-def fill(label, value, dialog):
-    node = wait_node(
-        lambda n: n.get("class") == "android.widget.EditText"
-        and label in (n.get("text", "") + " " + n.get("content-desc", "")),
-        "editable " + label,
-    )
+def field_label(n):
+    return " ".join(n.get(k, "") for k in ("text", "content-desc", "hint"))
+
+
+def find_editable(label, index, excluded=()):
+    """Compose may expose a field's label as a separate Text node.
+
+    Prefer a matching EditText. Otherwise use the known form order, with
+    a strict count check at the pressure form and verification after entry.
+    """
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        try:
+            all_nodes = nodes()
+            edits = [n for n in all_nodes
+                     if n.get("package") == PKG
+                     and n.get("class") == "android.widget.EditText"
+                     and n.get("enabled") == "true" and bounds(n)]
+            edits.sort(key=lambda n: (bounds(n)[1], bounds(n)[0]))
+            for n in edits:
+                if label in field_label(n):
+                    return n
+            fields = [n for n in edits if not any(
+                n.get("text") == text for text in excluded)]
+            if excluded and len(fields) != 3:
+                time.sleep(0.5)
+                continue
+            if len(fields) > index:
+                return fields[index]
+        except (ET.ParseError, subprocess.SubprocessError):
+            pass
+        time.sleep(0.5)
+    raise AssertionError("Editable field not found: " + label)
+
+
+def fill(label, value, dialog, index, excluded=()):
+    node = find_editable(label, index, excluded)
     x, y = bounds(node)
     shell("input", "tap", str(x), str(y))
+    # Confirm that the intended editable field actually gained focus.
+    wait_node(lambda n: n.get("class") == "android.widget.EditText"
+              and n.get("focused") == "true", "focused " + label)
     shell("input", "text", value.replace(" ", "%s"))
     wait_node(lambda n: n.get("class") == "android.widget.EditText"
-              and value in n.get("text", ""), "entered value")
-    # Back dismisses the IME; if the dialog was dismissed instead, fail rather
-    # than continuing with a misleading screenshot or partially saved record.
-    shell("input", "keyevent", "KEYCODE_BACK")
+              and n.get("focused") == "true"
+              and value in n.get("text", ""), "entered " + label)
+    # Use IME visibility rather than sending Back to a dialog without a keyboard.
+    ime = shell("dumpsys", "input_method")
+    if re.search(r"\b(?:mInputShown|mIsInputViewShown)=true\b", ime):
+        shell("input", "keyevent", "KEYCODE_BACK")
     visible(dialog)
-
 
 def more(label, expected):
     tap("Ещё")
@@ -107,9 +142,9 @@ def capture(name, label):
 def record(upper, lower, pulse):
     tap("Добавить измерение")
     visible("Новое измерение")
-    fill("Верхнее давление", upper, "Новое измерение")
-    fill("Нижнее давление", lower, "Новое измерение")
-    fill("Пульс, уд/мин", pulse, "Новое измерение")
+    fill("Верхнее давление", upper, "Новое измерение", 0, ("Давление",))
+    fill("Нижнее давление", lower, "Новое измерение", 1, ("Давление",))
+    fill("Пульс, уд/мин", pulse, "Новое измерение", 2, ("Давление",))
     tap("Сохранить")
     visible("Добавить измерение")
     wait_node(lambda n: re.search(r"\b" + upper + r"\s*/\s*" + lower + r"\b",
@@ -140,8 +175,8 @@ def main():
     visible("Добавить измерение")
     tap("Лекарства")
     tap("Добавить препарат")
-    fill("Название", "Demo A", "Новый препарат")
-    fill("Разовая дозировка", "5 mg", "Новый препарат")
+    fill("Название", "Demo A", "Новый препарат", 0)
+    fill("Разовая дозировка", "5 mg", "Новый препарат", 1)
     tap("Сохранить")
     capture("04-medicines", "Demo A")
     more("Аналитика", "Аналитика")
@@ -177,4 +212,15 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        # Diagnostic data is only from the disposable synthetic-data emulator.
+        try:
+            print("Visible UI on failure:", flush=True)
+            for n in nodes():
+                if n.get("package") == PKG:
+                    print({k: n.get(k) for k in ("class", "text", "content-desc", "bounds", "focused")}, flush=True)
+        except Exception as diagnostic_error:
+            print("Unable to capture diagnostic UI:", diagnostic_error, flush=True)
+        raise
