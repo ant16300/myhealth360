@@ -63,6 +63,34 @@ internal data class PreparedReport(
 
 internal object ReportPreparation {
     private const val lifetime = 48 * 60 * 60 * 1000L
+    // Persist only the private cache reference and display metadata, not medical records.
+    fun saveReference(report: PreparedReport): android.os.Bundle = android.os.Bundle().apply {
+        putString("directory", report.file.parentFile?.name)
+        putString("name", report.name)
+        putString("format", report.format.name)
+        putString("period", report.period)
+        putInt("events", report.events)
+        putInt("pages", report.pages ?: -1)
+    }
+
+    fun restoreReference(context: Context, state: android.os.Bundle): PreparedReport? = runCatching {
+        val directory = requireNotNull(state.getString("directory"))
+        require(UUID.fromString(directory).toString() == directory)
+        val name = requireNotNull(state.getString("name"))
+        val format = ReportFormat.valueOf(requireNotNull(state.getString("format")))
+        require(name.matches(Regex("moe-zdorovie-[0-9]{4}-[0-9]{2}-[0-9]{2}-(all|7|14|30|90|365)\\." + format.extension)))
+        val root = File(context.cacheDir, "reports").canonicalFile
+        val folder = File(root, directory)
+        val file = File(folder, name)
+        require(folder.canonicalFile == folder && file.canonicalFile == file)
+        require(file.isFile && file.length() > 0L)
+        require(System.currentTimeMillis() - folder.lastModified() <= lifetime)
+        val events = state.getInt("events", -1)
+        val pages = state.getInt("pages", -1)
+        require(events >= 0 && (if (format == ReportFormat.PDF) pages > 0 else pages == -1))
+        PreparedReport(file, format, requireNotNull(state.getString("period")), events, pages.takeIf { it > 0 })
+    }.getOrNull()
+
     fun prune(context: Context, now: Long = System.currentTimeMillis()) {
         val directory = File(context.cacheDir,"reports")
         directory.listFiles()?.filter { it.isDirectory && now-it.lastModified()>lifetime }?.forEach { it.deleteRecursively() }
