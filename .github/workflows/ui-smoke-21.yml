@@ -53,15 +53,23 @@ jobs:
           target: default
           arch: x86_64
           disable-animations: true
+          avd-name: health-ui-review
+          pre-emulator-launch-script: |
+            python3 -c 'import os,pathlib,re; p=pathlib.Path(os.environ["ANDROID_AVD_HOME"])/"health-ui-review.avd"/"config.ini"; w,h="${{ matrix.size }}".split("x"); vals={"hw.lcd.width":w,"hw.lcd.height":h,"hw.lcd.density":"${{ matrix.density }}","skin.name":w+"x"+h,"skin.path":"_no_skin"}; s=p.read_text(); s="\n".join(l for l in s.splitlines() if l.split("=",1)[0].strip() not in vals); p.write_text(s+"\n"+"\n".join(k+"="+v for k,v in vals.items())+"\n")'
           script: |
-            adb shell wm size ${{ matrix.size }}
-            adb shell wm density ${{ matrix.density }}
+            adb shell wm size reset
+            adb shell wm density reset
+            adb shell wm size
+            adb shell wm density
+            adb shell wm size | grep -F 'Physical size: ${{ matrix.size }}'
+            adb shell wm density | grep -F 'Physical density: ${{ matrix.density }}'
             adb shell settings put system font_scale ${{ matrix.font }}
             adb install --no-incremental app/build/outputs/apk/debug/app-debug.apk
             adb install -t --no-incremental app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             adb shell am instrument -w -e class ru.health360.app.UiNavigationSmokeTest ru.health360.app.test/androidx.test.runner.AndroidJUnitRunner > ui-test.log
             cat ui-test.log
             bash ci/collect-ui-review.sh
+            python3 -c 'import glob,struct; expected=tuple(map(int,"${{ matrix.size }}".split("x"))); files=glob.glob("ui-review/[0-9][0-9]-*.png"); assert len(files)==13; sizes={p:struct.unpack(">II",open(p,"rb").read(24)[16:24]) for p in files}; print(sizes); assert all(s==expected for s in sizes.values()), "Screenshot does not match physical display size"'
             grep -F 'OK (3 tests)' ui-test.log
       - uses: actions/upload-artifact@v4
         if: always()
