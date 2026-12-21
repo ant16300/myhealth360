@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
@@ -365,11 +366,20 @@ class MainActivity : ComponentActivity() {
     var reportOptions by rememberSaveable { mutableStateOf(false) }
     var reportBusy by remember { mutableStateOf(false) }
     var reportFormat by rememberSaveable { mutableStateOf("PDF") }
-    var readyReport by remember { mutableStateOf<PreparedReport?>(null) }
-    var previewReport by remember { mutableStateOf(false) }
+    val reportSaver = remember(context) {
+        Saver<PreparedReport?, Bundle>(
+            save = { report -> report?.let(ReportPreparation::saveReference) },
+            restore = { state -> ReportPreparation.restoreReference(context, state) }
+        )
+    }
+    var readyReport by rememberSaveable(stateSaver = reportSaver) { mutableStateOf<PreparedReport?>(null) }
+    var previewReport by rememberSaveable { mutableStateOf(false) }
     val saveReport = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val uri = result.data?.data
         val report = readyReport
+        if (result.resultCode == android.app.Activity.RESULT_OK && uri != null && report == null) {
+            Toast.makeText(context, "Временный отчёт недоступен. Сформируйте его заново.", Toast.LENGTH_LONG).show()
+        }
         if (result.resultCode == android.app.Activity.RESULT_OK && uri != null && report != null && !reportBusy) {
             reportBusy = true
             scope.launch {
@@ -394,6 +404,7 @@ class MainActivity : ComponentActivity() {
                 val report=withContext(Dispatchers.IO) {
                     ReportPreparation.create(context,snapshot,days,System.currentTimeMillis(),includeMeds,format,java.time.ZoneId.systemDefault())
                 }
+                previewReport=false
                 readyReport=report
             } catch(e:kotlinx.coroutines.CancellationException){throw e}
             catch(_:Exception){Toast.makeText(context,"Не удалось сформировать отчёт",Toast.LENGTH_LONG).show()}
@@ -720,7 +731,7 @@ class MainActivity : ComponentActivity() {
     }
     if (reportOptions) {
         AlertDialog(onDismissRequest = { reportOptions = false }, title = { Text("Отчёт для врача") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Период отчёта")
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(7, 14, 30, 90, 365, 0).forEach { days ->
@@ -728,7 +739,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 Text("Формат отчёта")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("PDF", "Excel", "CSV").forEach { format ->
                         FilterChip(selected = reportFormat == format, onClick = { reportFormat = format }, label = { Text(format) })
                     }
