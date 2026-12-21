@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 import ru.health360.app.data.PreparedReport
 import ru.health360.app.data.ReportFormat
 
@@ -122,7 +123,7 @@ private fun PdfPreviewPage(report:PreparedReport,index:Int) {
                 // At normal size a single-finger drag must scroll the report,
                 // not be swallowed by the page. Pinch remains available.
                 .transformable(state = transform, canPan = { scale > 1f }, lockRotationOnZoomPan = true)) {
-                Image(current.asImageBitmap(),"Страница ${index+1}",modifier=Modifier.fillMaxSize()
+                Image(current.asImageBitmap(),"Страница ${index+1}, масштаб ${(scale * 100).roundToInt()} %",modifier=Modifier.fillMaxSize()
                     .graphicsLayer { scaleX=scale;scaleY=scale;translationX=offsetX;translationY=offsetY })
             }
         } else if(failed) Text("Не удалось открыть страницу. Сохраните или отправьте PDF.")
