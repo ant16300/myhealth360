@@ -20,7 +20,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 19
-        versionName = "2.1.0-alpha01"
+        versionName = "2.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     // The remaining native libraries are supplied by OCR, SQLCipher and AndroidX AARs.
