@@ -120,7 +120,9 @@ class MainActivity : ComponentActivity() {
             SideEffect {
                 androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
                     isAppearanceLightStatusBars = !dark
-                    isAppearanceLightNavigationBars = !dark
+                    // Some API 35 system navigation bars retain the device-theme icon tint
+                    // even when an app overrides its theme. Match the system strip on that API.
+                    isAppearanceLightNavigationBars = if (android.os.Build.VERSION.SDK_INT == 35) !systemDark else !dark
                 }
                 if (android.os.Build.VERSION.SDK_INT >= 35) {
                     // Android 15 draws the system navigation over app content.
@@ -145,6 +147,7 @@ class MainActivity : ComponentActivity() {
                     catch (_: Exception) { failed = true }
                 }
                 val ready = dao
+                Box(Modifier.fillMaxSize()) {
                 if (ready != null) HealthApp(ready, appearance, onAppearance = { appearance = it; prefs.edit().putString("mode", it).apply() },
                     reminderRequest = requestedReminderId, reminderOccurrence = requestedReminderOccurrence,
                     onReminderConsumed = { requestedReminderId = 0L; requestedReminderOccurrence = 0L },
@@ -161,6 +164,15 @@ class MainActivity : ComponentActivity() {
                             Text("Подготовка дневника")
                         }
                     }
+                }
+                // Only protect the three-button system navigation strip, not app navigation,
+                // gesture navigation, or content. Keep its tint readable when themes differ.
+                if (android.os.Build.VERSION.SDK_INT == 35) {
+                    val systemNavigationSurface = if (systemDark) healthDarkColors.surface else healthLightColors.surface
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .windowInsetsBottomHeight(WindowInsets.tappableElement)
+                        .background(systemNavigationSurface))
+                }
                 }
             }
         }
