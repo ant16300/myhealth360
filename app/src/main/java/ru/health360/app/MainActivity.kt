@@ -122,7 +122,14 @@ class MainActivity : ComponentActivity() {
                     isAppearanceLightStatusBars = !dark
                     isAppearanceLightNavigationBars = !dark
                 }
-                if (android.os.Build.VERSION.SDK_INT < 35) {
+                if (android.os.Build.VERSION.SDK_INT >= 35) {
+                    // Android 15 draws the system navigation over app content.
+                    // NavigationBar already paints its surface and consumes bottom insets.
+                    // Avoid the platform's dark scrim behind dark icons in light mode.
+                    window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(scheme.surface.toArgb()))
+                    window.navigationBarColor = android.graphics.Color.TRANSPARENT
+                    window.isNavigationBarContrastEnforced = false
+                } else {
                     window.statusBarColor = scheme.background.toArgb()
                     window.navigationBarColor = scheme.surface.toArgb()
                 }
