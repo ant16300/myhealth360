@@ -63,8 +63,8 @@ class UiNavigationSmokeTest {
         check(directory.isDirectory || directory.mkdirs())
         device.waitForIdle(2_000)
         val file = java.io.File(directory, "$name.png")
-        // Some API 26 emulator images cannot capture through UiAutomator.
-        // Use the shell compositor capture as a fallback, not an invented image.
+        // Prefer a complete compositor capture for system-bar review. UiAutomator
+        // screenshots may be scaled or cropped on displays with overridden dimensions.
         fun validPng(): Boolean {
             val signature = byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)
             return file.isFile && file.length() > 24L && file.inputStream().use {
@@ -73,14 +73,22 @@ class UiNavigationSmokeTest {
                 header.contentEquals(signature)
             }
         }
-        val captured = runCatching { device.takeScreenshot(file) && validPng() }.getOrDefault(false)
-        if (!captured) {
-            file.delete()
+        val captured = runCatching {
             android.os.ParcelFileDescriptor.AutoCloseInputStream(
                 instrumentation.uiAutomation.executeShellCommand("screencap -p")
             ).use { input -> file.outputStream().use { output -> input.copyTo(output) } }
+            validPng()
+        }.getOrDefault(false)
+        if (!captured) {
+            file.delete()
+            check(device.takeScreenshot(file)) { "Unable to capture screen: $name" }
         }
         assertTrue("Invalid or missing screenshot: $name", validPng())
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(file.absolutePath, bounds)
+        check(bounds.outWidth > 0 && bounds.outHeight > 0)
+        android.util.Log.i("UiNavigationSmokeTest", "Capture $name: ${bounds.outWidth}x${bounds.outHeight}, " +
+            "UiAutomator display ${device.displayWidth}x${device.displayHeight}, compositor=$captured")
     }
     private fun openMore(label:String,expected:String) {
         tap("Ещё")
