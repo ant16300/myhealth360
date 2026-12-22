@@ -1083,14 +1083,18 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
     val unit = when (type) { "Вес" -> "кг"; "Талия" -> "см"; "Пульс" -> "уд/мин"; "Температура" -> "°C"; "Глюкоза" -> "ммоль/л"; "Сон" -> "ч"; "Шаги" -> "шагов"; "Вода" -> "мл"; "Тренировка" -> "мин"; "Самочувствие", "Настроение" -> "балл/5"; else -> "мм рт. ст." }
     androidx.compose.ui.window.Dialog(
         onDismissRequest = ::requestDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false,
+            dismissOnClickOutside = false, decorFitsSystemWindows = false)
     ) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp),
+            Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = ::requestDismiss, enabled = !saving) {
-                        Icon(Icons.Default.ArrowBack, "Назад")
+                    TextButton(onClick = ::requestDismiss, enabled = !saving,
+                        contentPadding = PaddingValues(horizontal = 4.dp)) {
+                        Icon(Icons.Default.ArrowBack, null)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Отмена")
                     }
                     Text(if (initial == null) "Новое измерение" else "Изменить измерение",
                         modifier = Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall,
@@ -1175,7 +1179,6 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
                     Spacer(Modifier.width(8.dp))
                     Text("Сохранить")
                 }
-                TextButton(modifier = Modifier.fillMaxWidth(), enabled = !saving, onClick = ::requestDismiss) { Text("Отмена") }
             }
         }
     }
