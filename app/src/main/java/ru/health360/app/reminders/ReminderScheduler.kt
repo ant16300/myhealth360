@@ -28,6 +28,12 @@ object ReminderScheduler {
     private const val EXTRA_OCCURRENCE = "occurrence"
     private fun alarm(context: Context) = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
     private fun manager(context: Context) = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    fun notificationsAvailable(context: Context): Boolean {
+        val channel = manager(context).getNotificationChannel(CHANNEL)
+        return NotificationManagerCompat.from(context).areNotificationsEnabled() &&
+            (channel == null || channel.importance != NotificationManager.IMPORTANCE_NONE)
+    }
+
     private fun regular(context: Context, id: Long): Intent =
         Intent(context, ReminderReceiver::class.java).putExtra("id", id)
     private fun actionIntent(context: Context, id: Long, occurrence: Long, action: String): Intent =

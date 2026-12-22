@@ -288,16 +288,16 @@ class MainActivity : ComponentActivity() {
     val alarmPlan = remember(reminders) { ru.health360.app.reminders.ReminderDates.alarmPlan(reminders) }
     LaunchedEffect(alarmPlan) { ReminderScheduler.scheduleAll(context, reminders) }
     val notificationManager = remember(context) { androidx.core.app.NotificationManagerCompat.from(context) }
-    var notificationsEnabled by remember { mutableStateOf(notificationManager.areNotificationsEnabled()) }
+    var notificationsEnabled by remember { mutableStateOf(ReminderScheduler.notificationsAvailable(context)) }
     val notificationPrefs = remember { context.getSharedPreferences("notification_options", android.content.Context.MODE_PRIVATE) }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        notificationsEnabled = notificationManager.areNotificationsEnabled()
+        notificationsEnabled = ReminderScheduler.notificationsAvailable(context)
     }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, notificationManager) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                notificationsEnabled = notificationManager.areNotificationsEnabled()
+                notificationsEnabled = ReminderScheduler.notificationsAvailable(context)
             }
         }
         lifecycle.addObserver(observer)
