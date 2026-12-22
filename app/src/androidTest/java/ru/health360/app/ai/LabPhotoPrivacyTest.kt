@@ -37,7 +37,8 @@ class LabPhotoPrivacyTest {
         val safe = "Глюкоза 5,1 ммоль/л 3,9–6,1"
         val longer = "$safe\nХолестерин 4,2 ммоль/л 3,0–5,0"
         for (sensitive in listOf("Ф.И.О.: ТЕСТ", "Ф. И. О. ТЕСТ", "ФИО: ТЕСТ",
-            "Паспорт 0000 000000", "example@example.invalid")) {
+            "Паспорт 0000 000000", "example@example.invalid",
+            "Дата рождения: 01.01.2000", "Место жительства: ТЕСТ", "Номер карты: ТЕСТ")) {
             assertTrue(sensitive, LabPhotoPrivacy.sensitiveText(sensitive))
             for (passes in listOf(listOf(longer, sensitive), listOf(sensitive, longer))) {
                 val selected = LabPhotoPrivacy.selectOcrText(passes)
@@ -46,6 +47,8 @@ class LabPhotoPrivacyTest {
             }
         }
         assertFalse(LabPhotoPrivacy.sensitiveText("Фиолетовый показатель"))
+        assertFalse(LabPhotoPrivacy.sensitiveText("Дата исследования: 01.01.2000"))
+        assertFalse(LabPhotoPrivacy.sensitiveText("Дата забора материала: 01.01.2000"))
         val selected = LabPhotoPrivacy.selectOcrText(listOf(safe, longer))
         assertFalse(selected.privacyWarning)
         assertEquals(longer, selected.text)
