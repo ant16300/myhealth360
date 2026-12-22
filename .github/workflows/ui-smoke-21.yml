@@ -90,6 +90,7 @@ jobs:
             adb install -t --no-incremental app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             adb shell am instrument -w -e class ru.health360.app.UiNavigationSmokeTest ru.health360.app.test/androidx.test.runner.AndroidJUnitRunner > ui-test.log
             cat ui-test.log
+            if ! grep -Fq 'OK (3 tests)' ui-test.log; then adb shell dumpsys window > ui-failure-window.log || true; adb shell dumpsys activity activities > ui-failure-activities.log || true; adb logcat -d -b crash > ui-failure-crash.log || true; adb exec-out screencap -p > ui-failure-screen.png || true; fi
             bash ci/collect-ui-review.sh
             python3 -c 'import glob,struct; expected=tuple(map(int,"${{ matrix.size }}".split("x"))); files=glob.glob("ui-review/[0-9][0-9]-*.png"); assert len(files)==13; sizes={p:struct.unpack(">II",open(p,"rb").read(24)[16:24]) for p in files}; print(sizes); assert all(s==expected for s in sizes.values()), "Screenshot does not match physical display size"'
             grep -F 'OK (3 tests)' ui-test.log
@@ -101,5 +102,9 @@ jobs:
             ui-test.log
             ui-mode.log
             nav-overlays.log
+            ui-failure-window.log
+            ui-failure-activities.log
+            ui-failure-crash.log
+            ui-failure-screen.png
             ui-review/
           if-no-files-found: warn
