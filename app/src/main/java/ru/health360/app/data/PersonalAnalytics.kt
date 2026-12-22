@@ -20,6 +20,20 @@ internal object PersonalAnalytics {
         return Windows((eventAt + 1)..(eventAt + span), (eventAt - span)..(eventAt - 1))
     }
 
+    /** Actual time scale, not ordinal measurement index. Identical times overlap. */
+    fun timeFraction(at: Long, first: Long, last: Long): Float {
+        require(last >= first)
+        if (last == first) return 0.5f
+        return ((at.toDouble() - first.toDouble()) / (last.toDouble() - first.toDouble()))
+            .coerceIn(0.0, 1.0).toFloat()
+    }
+
+    /** Bound rendering work but never hide the number of records omitted from the chart. */
+    fun chartRows(rows: List<Measurement>, limit: Int = 30): List<Measurement> {
+        require(limit >= 2)
+        return rows.filter(::valid).sortedBy { it.measuredAt }.takeLast(limit)
+    }
+
     fun valid(row: Measurement): Boolean {
         if (!row.value1.isFinite() || row.value2?.isFinite() == false || row.unit.isBlank()) return false
         return when (row.type) {
