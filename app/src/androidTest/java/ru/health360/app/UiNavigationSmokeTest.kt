@@ -537,27 +537,46 @@ class UiNavigationSmokeTest {
             val beforeAnalytics = runBlocking { dao.exportMeasurements() }
             // Slow bounded scrolling through the actual summary, including large fonts.
             fun reveal(selector: androidx.test.uiautomator.BySelector, description: String, down: Boolean = true): Rect {
-                val top = device.displayHeight * 24 / 100
-                val bottom = device.displayHeight * 80 / 100
-                val middle = (top + bottom) / 2
-                val delta = device.displayHeight / 7
-                repeat(40) {
-                    var forward = down
+                // Use the actual Compose ScrollView, not a fraction of the display
+                // (the fixed app header and navigation consume different heights).
+                val scrollSelector = By.clazz("android.widget.ScrollView").scrollable(true)
+                var forward = down
+                var unchanged = 0
+                var reversed = false
+                var previous = ""
+                repeat(72) {
                     try {
+                        val viewport = requireNotNull(device.findObject(scrollSelector)) {
+                            "Analytics scroll container unavailable"
+                        }.visibleBounds
                         val node = device.findObject(selector)
                         if (node != null && !node.visibleBounds.isEmpty) {
                             val bounds = node.visibleBounds
-                            if (bounds.centerY() in top..bottom) return bounds
-                            // If visible but clipped, move toward the actual target rather
-                            // than continuing past it in the initially requested direction.
-                            forward = bounds.centerY() > bottom
+                            // A visible heading need not be centered on the screen.
+                            // The full text/click target must have a usable hit area.
+                            if (viewport.contains(bounds) && bounds.height() >= 16) return bounds
                         }
-                    } catch (_: androidx.test.uiautomator.StaleObjectException) { }
-                    assertTrue(device.swipe(device.displayWidth / 2,
-                        if (forward) middle + delta else middle - delta,
-                        device.displayWidth / 2, if (forward) middle - delta else middle + delta, 90))
-                    android.os.SystemClock.sleep(350)
-                    device.waitForIdle(1_000)
+                        val fingerprint = device.findObjects(By.clazz("android.widget.TextView"))
+                            .filter { viewport.contains(it.visibleBounds) }
+                            .joinToString("|") { "${it.text}@${it.visibleBounds.top}" }
+                        unchanged = if (fingerprint == previous) unchanged + 1 else 0
+                        previous = fingerprint
+                        if (unchanged >= 2) {
+                            if (reversed) throw AssertionError("Analytics target absent after scanning both directions: $description")
+                            forward = !forward
+                            reversed = true
+                            unchanged = 0
+                        }
+                        val center = viewport.centerY()
+                        val delta = viewport.height() / 9
+                        assertTrue(device.swipe(viewport.centerX(),
+                            if (forward) center + delta else center - delta,
+                            viewport.centerX(), if (forward) center - delta else center + delta, 110))
+                        device.waitForIdle(1_000)
+                        android.os.SystemClock.sleep(400)
+                    } catch (_: androidx.test.uiautomator.StaleObjectException) {
+                        android.os.SystemClock.sleep(200)
+                    }
                 }
                 throw AssertionError("Analytics element missing or not safely visible: $description")
             }
