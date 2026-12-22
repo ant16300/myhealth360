@@ -314,10 +314,16 @@ fun LabPhotoScreen(dao: HealthDao) {
             var title by remember { mutableStateOf(manualEditing?.title.orEmpty()) }
             var results by remember { mutableStateOf(manualEditing?.note.orEmpty()) }
             var error by remember { mutableStateOf(false) }
+            var discardRequested by remember { mutableStateOf(false) }
+            fun requestDismiss() {
+                if (saving) return
+                val changed = title != manualEditing?.title.orEmpty() || results != manualEditing?.note.orEmpty()
+                if (changed) discardRequested = true else manualOpen = false
+            }
             // Use the same safe full-screen layout as measurement entry. A small
             // AlertDialog can lose its action row behind the IME on older phones.
             androidx.compose.ui.window.Dialog(
-                onDismissRequest = { if (!saving) manualOpen = false },
+                onDismissRequest = ::requestDismiss,
                 properties = androidx.compose.ui.window.DialogProperties(
                     usePlatformDefaultWidth = false, dismissOnClickOutside = false,
                     decorFitsSystemWindows = false)
@@ -328,7 +334,7 @@ fun LabPhotoScreen(dao: HealthDao) {
                     Column(Modifier.fillMaxSize().windowInsetsPadding(safeInsets)
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(enabled = !saving, onClick = { manualOpen = false }) { Text("Отмена") }
+                        TextButton(enabled = !saving, onClick = ::requestDismiss) { Text("Отмена") }
                         Text(if (manualEditing == null) "Ввести анализ вручную" else "Изменить анализ",
                             style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -362,6 +368,21 @@ fun LabPhotoScreen(dao: HealthDao) {
                             }) { Text("Сохранить") }
                     }
                 }
+            }
+            if (discardRequested) {
+                AlertDialog(
+                    onDismissRequest = { discardRequested = false },
+                    title = { Text("Отменить ввод анализа?") },
+                    text = { Text("Несохранённые изменения будут потеряны.") },
+                    confirmButton = {
+                        TextButton(onClick = { discardRequested = false; manualOpen = false }) {
+                            Text("Не сохранять")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { discardRequested = false }) { Text("Продолжить ввод") }
+                    }
+                )
             }
         }
     }

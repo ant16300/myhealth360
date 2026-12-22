@@ -255,14 +255,9 @@ class UiNavigationSmokeTest {
             node.text = value
             assertNotNull("Manual entry not received: $tag",
                 device.wait(Until.findObject(By.clazz("android.widget.EditText").textContains(value)), 5_000))
-            // A real user can finish editing by dismissing the keyboard first.
-            // Back is permitted only with evidence the IME is visible, not as a
-            // replacement for the explicit Cancel or Save action under test.
-            val ime = device.executeShellCommand("dumpsys input_method")
-            if (Regex("\\b(?:mInputShown|mIsInputViewShown)=true\\b").containsMatchIn(ime)) {
-                device.pressBack()
-                device.waitForIdle(2_000)
-            }
+            // ACTION_SET_TEXT need not open the keyboard. A stale IME flag
+            // must not cause a Back action that dismisses the entire form.
+            device.waitForIdle(2_000)
             visible("Отмена")
             val save = visible("Сохранить")
             val clearance = (48f * context.resources.displayMetrics.density).toInt()
@@ -283,6 +278,12 @@ class UiNavigationSmokeTest {
             field("manual-lab-results", initialNote)
             assertTrue("A draft must not create a record", created().isEmpty())
             tap("Отмена")
+            visible("Отменить ввод анализа?")
+            tap("Продолжить ввод")
+            assertNotNull("Draft text was lost", device.wait(Until.findObject(
+                By.clazz("android.widget.EditText").textContains(initialNote)), 5_000))
+            tap("Отмена")
+            tap("Не сохранять")
             visible("Ввести вручную")
             assertTrue("Cancellation must not create a record", created().isEmpty())
 
@@ -299,6 +300,8 @@ class UiNavigationSmokeTest {
             visible("Изменить анализ")
             field("manual-lab-results", "Discard this change")
             tap("Отмена")
+            visible("Отменить ввод анализа?")
+            tap("Не сохранять")
             visible(prefix)
             assertEquals(first, created().single())
 
@@ -321,6 +324,12 @@ class UiNavigationSmokeTest {
             // Record the actual failing form before other test methods change the window.
             runCatching { capture("manual-lab-failure") }
             runCatching { device.dumpWindowHierarchy(java.io.File(context.cacheDir, "ui-review/manual-lab-failure.xml")) }
+            runCatching {
+                java.io.File(context.cacheDir, "ui-review/manual-lab-failure-window.txt")
+                    .writeText(device.executeShellCommand("dumpsys window"))
+                java.io.File(context.cacheDir, "ui-review/manual-lab-failure-ime.txt")
+                    .writeText(device.executeShellCommand("dumpsys input_method"))
+            }
             throw failure
         } finally {
             // Remove only this test's records and their owned archive copies.

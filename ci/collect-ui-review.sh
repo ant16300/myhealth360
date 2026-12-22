@@ -27,4 +27,13 @@ for i in 0 1 2; do
         done
     done
 done
+# Collect the exact failed manual form before another test replaces its window.
+# These files contain only synthetic CI test data.
+for name in manual-lab-failure.png manual-lab-failure.xml manual-lab-failure-window.txt manual-lab-failure-ime.txt; do
+    if ! adb exec-out run-as ru.health360.app cat "cache/ui-review/$name" > "ui-review/$name" 2>/dev/null; then
+        rm -f "ui-review/$name"
+    elif [ ! -s "ui-review/$name" ] || grep -aq '^cat: ' "ui-review/$name"; then
+        rm -f "ui-review/$name"
+    fi
+done
 test "$missing" = 0
