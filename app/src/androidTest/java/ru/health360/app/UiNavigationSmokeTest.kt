@@ -416,10 +416,25 @@ class UiNavigationSmokeTest {
             assertEquals("android.widget.EditText", node.className)
             assertTrue(node.isEnabled)
             node.text = value
-            assertNotNull("Manual entry not received: $tag",
-                device.wait(Until.findObject(By.clazz("android.widget.EditText").textContains(value)), 5_000))
-            // ACTION_SET_TEXT need not open the keyboard. A stale IME flag
-            // must not cause a Back action that dismisses the entire form.
+            // API 36 can return a cached empty accessibility node even when
+            // Compose has rendered the new text. Refresh the actual tagged node
+            // from the active window; never substitute a screenshot for readback.
+            val deadline = android.os.SystemClock.elapsedRealtime() + 15_000L
+            var received = false
+            do {
+                val root = instrumentation.uiAutomation.rootInActiveWindow
+                val nodes = root?.findAccessibilityNodeInfosByViewId(tag).orEmpty() +
+                    root?.findAccessibilityNodeInfosByViewId(context.packageName + ":id/" + tag).orEmpty()
+                received = nodes.any { candidate ->
+                    candidate.refresh() && candidate.text?.toString()?.contains(value) == true
+                } || runCatching {
+                    val current = device.findObject(By.res(tag)) ?: device.findObject(By.res(context.packageName, tag))
+                    current?.text?.contains(value) == true
+                }.getOrDefault(false)
+                if (received) break
+                android.os.SystemClock.sleep(250)
+            } while (android.os.SystemClock.elapsedRealtime() < deadline)
+            assertTrue("Manual entry not received by tagged accessibility field: $tag", received)
             device.waitForIdle(2_000)
             visible("Отмена")
             val save = visible("Сохранить")
