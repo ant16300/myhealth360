@@ -96,7 +96,7 @@ internal object LabPhotoPrivacy {
     /** A post-OCR warning, not proof that personal details were found or absent. */
     fun sensitiveText(text:String):Boolean {
         val patterns=listOf(
-            Regex("""(?<![\p{L}\p{N}_])(?:паспорт|снилс|полис|адрес|телефон|фио|ф\.\s*и\.\s*о\.?|банковская\s+карта)(?![\p{L}\p{N}_])""",RegexOption.IGNORE_CASE),
+            Regex("""(?<![\p{L}\p{N}_])(?:паспорт|снилс|полис|адрес|телефон|фио|ф\.\s*и\.\s*о\.?|банковская\s+карта|дата\s+рождения|место\s+жительства|номер\s+карты)(?![\p{L}\p{N}_])""",RegexOption.IGNORE_CASE),
             Regex("""\b\d{3}[- ]\d{3}[- ]\d{3}[- ]\d{2}\b"""),
             Regex("""\b(?:\d[ -]?){16}\b"""),
             Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"""),
