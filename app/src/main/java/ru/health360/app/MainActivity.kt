@@ -1343,18 +1343,90 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
     var confirmingIntake by remember { mutableStateOf<Medicine?>(null) }
     val dayStart = java.util.Calendar.getInstance().apply { set(java.util.Calendar.HOUR_OF_DAY,0); set(java.util.Calendar.MINUTE,0); set(java.util.Calendar.SECOND,0); set(java.util.Calendar.MILLISECOND,0) }.timeInMillis
     val today = intakes.filter { it.takenAt in dayStart..System.currentTimeMillis() }
-    ScreenTitle("Препараты", "Список, схема и журнал фактического приёма")
-    Card(Modifier.fillMaxWidth().padding(bottom=8.dp), colors=CardDefaults.cardColors(containerColor=Panel), shape=RoundedCornerShape(16.dp)) { Column(Modifier.padding(14.dp)) { Text("Приём сегодня", color=Muted, fontSize=12.sp); Text(russianQuantity(R.plurals.marks, today.size), color=Mint, fontSize=22.sp, fontWeight=FontWeight.Bold); Text("Отмечайте только фактически принятые препараты.", color=Muted, fontSize=11.sp) } }
-    Button(onClick = { show = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Добавить препарат") }
-    LazyColumn { items(items, key = { it.id }) { item ->
-        val takenToday = today.count { it.medicineId == item.id }
-        Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
-            Column(Modifier.padding(13.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(item.name, fontWeight = FontWeight.Bold); Text(item.dose.ifBlank { "Дозировка не указана" }, color = Mint); MedicationSchedules.decode(item.structuredSchedule)?.let { plan -> Text(plan.frequency(), color = Muted); Text(if(plan.remind) "Напоминания включены" else "Без напоминаний", color = Muted); plan.slots.forEach { slot -> Text("${slot.time} · ${slot.dose.ifBlank { "Доза не указана" }}", color = Muted) } }; if (item.schedule.isNotBlank()) Text("График: ${item.schedule}", color = Muted, fontSize = 11.sp); if (item.instructions.isNotBlank()) Text(item.instructions, color = Muted, fontSize = 12.sp) }; Switch(item.active, { onToggle(item) }); IconButton(onClick = { editing = item }) { Icon(Icons.Default.Edit, "Изменить препарат") }; IconButton(onClick = { deleting = item }) { Icon(Icons.Default.Delete, "Удалить") } }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text("Сегодня: " + russianQuantity(R.plurals.intakes, takenToday), color = Muted, fontSize = 11.sp, modifier = Modifier.weight(1f)); Button(onClick = { confirmingIntake = item }, enabled = item.active) { Icon(Icons.Default.Check, null); Spacer(Modifier.width(5.dp)); Text("Отметить приём") } }
+    Text("Препараты", style = MaterialTheme.typography.headlineSmall,
+        fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 8.dp))
+    Card(Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Приём сегодня", color = Muted, style = MaterialTheme.typography.bodyMedium)
+            Text(russianQuantity(R.plurals.marks, today.size), color = Mint,
+                style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text("Отмечайте только фактически принятые препараты.", color = Muted,
+                style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    Button(onClick = { show = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+        Icon(Icons.Default.Add, null)
+        Spacer(Modifier.width(8.dp))
+        Text("Добавить препарат")
+    }
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp)) {
+        if (items.isEmpty()) item {
+            Text("Список препаратов пока пуст.", color = Muted, style = MaterialTheme.typography.bodyMedium)
+        }
+        items(items, key = { it.id }) { item ->
+            val takenToday = today.count { it.medicineId == item.id }
+            val plan = remember(item.structuredSchedule) { MedicationSchedules.decode(item.structuredSchedule) }
+            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_nav_pill), null,
+                            tint = Mint, modifier = Modifier.size(26.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(item.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(item.dose.ifBlank { "Дозировка не указана" }, color = Mint,
+                                style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                    plan?.let {
+                        Text(it.frequency(), color = Muted, style = MaterialTheme.typography.bodyMedium)
+                        it.slots.forEach { slot ->
+                            Text("${slot.time} · ${slot.dose.ifBlank { "Доза не указана" }}",
+                                style = MaterialTheme.typography.bodyMedium)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_nav_bell), null,
+                                tint = if (item.active && it.remind) Mint else Muted, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (!item.active) "Препарат неактивен" else if (it.remind)
+                                "Напоминания включены" else "Без напоминаний",
+                                color = Muted, modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    if (item.schedule.isNotBlank()) Text("График: ${item.schedule}", color = Muted,
+                        style = MaterialTheme.typography.bodySmall)
+                    if (item.instructions.isNotBlank()) Text(item.instructions, color = Muted,
+                        style = MaterialTheme.typography.bodySmall)
+                    HorizontalDivider(color = Mint.copy(alpha = .14f))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (item.active) "Активен" else "Неактивен", modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyMedium)
+                        Switch(item.active, { onToggle(item) })
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Сегодня: " + russianQuantity(R.plurals.intakes, takenToday),
+                            color = Muted, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        IconButton(onClick = { editing = item }) {
+                            Icon(Icons.Default.Edit, "Изменить препарат", tint = Mint)
+                        }
+                        IconButton(onClick = { deleting = item }) {
+                            Icon(Icons.Default.Delete, "Удалить", tint = Muted)
+                        }
+                    }
+                    OutlinedButton(onClick = { confirmingIntake = item }, enabled = item.active,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Icon(Icons.Default.Check, null)
+                        Spacer(Modifier.width(5.dp))
+                        Text("Отметить приём")
+                    }
+                }
             }
         }
-    } }
+    }
     if (show || editing != null) MedicineDialog(initial = editing, onDismiss = { show = false; editing = null }, onSave = { onSave(it); show = false; editing = null })
     confirmingIntake?.let { med ->
         ManualIntakeDialog(med,onDismiss={confirmingIntake=null},onConfirm={ actual -> confirmingIntake=null; onTake(actual) })
