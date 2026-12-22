@@ -19,6 +19,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -42,6 +45,7 @@ import java.io.File
 // Limit native OCR to one job, including when a previous screen is being disposed.
 private val labOcrMutex = Mutex()
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun LabPhotoScreen(dao: HealthDao) {
     val context = LocalContext.current
@@ -317,15 +321,18 @@ fun LabPhotoScreen(dao: HealthDao) {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Введите название, дату и результаты по лабораторному бланку. Фото не требуется.")
                         OutlinedTextField(title, { title = it.take(1024) }, enabled = !saving,
-                            label = { Text("Название анализа") }, modifier = Modifier.fillMaxWidth())
+                            label = { Text("Название анализа") }, modifier = Modifier.fillMaxWidth()
+                                .semantics { testTagsAsResourceId = true }.testTag("manual-lab-title"))
                         OutlinedTextField(results, { results = it.take(100_000) }, enabled = !saving,
                             label = { Text("Дата, показатели, значения, единицы и референсы") },
-                            minLines = 4, modifier = Modifier.fillMaxWidth())
+                            minLines = 4, modifier = Modifier.fillMaxWidth()
+                                .semantics { testTagsAsResourceId = true }.testTag("manual-lab-results"))
                         if (error) Text("Не удалось сохранить анализ. Введённые данные не потеряны.", color = MaterialTheme.colorScheme.error)
                     }
                 },
                 confirmButton = {
                     TextButton(enabled = !saving && title.isNotBlank() && results.isNotBlank(), onClick = {
+                        if (saving || title.isBlank() || results.isBlank()) return@TextButton
                         saving = true
                         error = false
                         val previous = manualEditing

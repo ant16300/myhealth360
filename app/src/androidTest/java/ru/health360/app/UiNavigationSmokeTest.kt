@@ -142,6 +142,7 @@ class UiNavigationSmokeTest {
         capture("07-archive")
         openMore("Анализы","Ввести вручную")
         capture("08-lab")
+        verifyManualLabEntry()
         openMore("Резервное копирование","Создать резервную копию")
         capture("09-backup")
         openMore("Оформление","Как на устройстве")
@@ -226,6 +227,86 @@ class UiNavigationSmokeTest {
         } finally {
             // The test runs on a disposable emulator; remove only its newly created rows.
             runBlocking { dao.exportMeasurements().filter { it.id !in beforeIds }.forEach { dao.deleteMeasurement(it) } }
+        }
+    }
+
+    /** Exercise the real manual form, not a direct call to DocumentStore. */
+    private fun verifyManualLabEntry() {
+        val dao = HealthDatabase.get(context).dao()
+        val before = runBlocking { dao.exportDocuments() }
+        val beforeIds = before.map { it.id }.toSet()
+        val prefix = "Synthetic lab " + java.util.UUID.randomUUID().toString().take(8)
+        val editedTitle = "$prefix edited"
+        val initialNote = "2026-01-01: Test 2.5 mg/L"
+        val editedNote = "2026-01-01: Test 3.1 mg/L"
+        fun created() = runBlocking { dao.exportDocuments().filter { it.id !in beforeIds } }
+        fun field(tag: String, value: String) {
+            val node = device.wait(Until.findObject(By.res(tag)), 5_000)
+                ?: device.wait(Until.findObject(By.res(context.packageName, tag)), 5_000)
+                ?: error("Manual lab field missing: $tag")
+            assertEquals("android.widget.EditText", node.className)
+            assertTrue(node.isEnabled)
+            node.text = value
+            assertNotNull("Manual entry not received: $tag",
+                device.wait(Until.findObject(By.clazz("android.widget.EditText").textContains(value)), 5_000))
+        }
+        fun assertFile(row: ru.health360.app.data.HealthDocument, title: String, note: String) {
+            assertEquals(ru.health360.app.data.DocumentStore.manualLabMime, row.mimeType)
+            assertEquals(title, row.title)
+            assertEquals(note, row.note)
+            val actual = requireNotNull(context.contentResolver.openInputStream(android.net.Uri.parse(row.uri)))
+                .bufferedReader(Charsets.UTF_8).use { it.readText() }
+            assertEquals("$title\n\n$note", actual)
+        }
+        try {
+            tap("Ввести вручную")
+            visible("Ввести анализ вручную")
+            field("manual-lab-title", prefix)
+            field("manual-lab-results", initialNote)
+            assertTrue("A draft must not create a record", created().isEmpty())
+            tap("Отмена")
+            visible("Ввести вручную")
+            assertTrue("Cancellation must not create a record", created().isEmpty())
+
+            tap("Ввести вручную")
+            visible("Ввести анализ вручную")
+            field("manual-lab-title", prefix)
+            field("manual-lab-results", initialNote)
+            tap("Сохранить")
+            visible(prefix)
+            val first = created().single()
+            assertFile(first, prefix, initialNote)
+
+            tap(prefix)
+            visible("Изменить анализ")
+            field("manual-lab-results", "Discard this change")
+            tap("Отмена")
+            visible(prefix)
+            assertEquals(first, created().single())
+
+            tap(prefix)
+            visible("Изменить анализ")
+            field("manual-lab-title", editedTitle)
+            field("manual-lab-results", editedNote)
+            tap("Сохранить")
+            visible(editedTitle)
+            val edited = created().single()
+            assertEquals(first.id, edited.id)
+            assertEquals(first.addedAt, edited.addedAt)
+            assertNotEquals(first.uri, edited.uri)
+            assertFile(edited, editedTitle, editedNote)
+            assertTrue("Superseded temporary archive copy must be removed", runCatching {
+                requireNotNull(context.contentResolver.openInputStream(android.net.Uri.parse(first.uri))).close()
+            }.isFailure)
+            assertEquals(before, runBlocking { dao.exportDocuments().filter { it.id in beforeIds } })
+        } finally {
+            // Remove only this test's records and their owned archive copies.
+            runBlocking {
+                dao.exportDocuments().filter { it.id !in beforeIds && it.title.startsWith(prefix) }.forEach {
+                    dao.deleteDocument(it.id)
+                    ru.health360.app.data.ArchiveBackup.deleteOwned(context, it.uri)
+                }
+            }
         }
     }
 
