@@ -169,22 +169,53 @@ class UiNavigationSmokeTest {
         val prefs = context.getSharedPreferences("verified_backup", android.content.Context.MODE_PRIVATE)
         val before = prefs.all.toMap()
         val snapshot = runBlocking { dao.snapshotBackup() }
-        tap("Создать резервную копию")
-        val deadline = android.os.SystemClock.elapsedRealtime() + 15_000L
-        var opened = false
-        do {
-            val foreground = device.currentPackageName.orEmpty()
-            if (foreground == "com.android.documentsui" || foreground == "com.google.android.documentsui") {
-                opened = true
-                break
+        val pickers = setOf("com.android.documentsui", "com.google.android.documentsui")
+        fun focusedPackage(): String = instrumentation.uiAutomation.rootInActiveWindow
+            ?.packageName?.toString().orEmpty()
+        fun awaitPicker(): Boolean {
+            val deadline = android.os.SystemClock.elapsedRealtime() + 15_000L
+            var stable = 0
+            do {
+                val pkg = focusedPackage()
+                stable = if (pkg in pickers && device.currentPackageName == pkg) stable + 1 else 0
+                if (stable >= 3) return true
+                android.os.SystemClock.sleep(350)
+            } while (android.os.SystemClock.elapsedRealtime() < deadline)
+            return false
+        }
+        try {
+            tap("Создать резервную копию")
+            assertTrue("System document creation picker did not become active", awaitPicker())
+            capture("backup-picker-open")
+            // The picker may open with its filename keyboard visible. One Back
+            // can dismiss only the keyboard. Never inject Back into the diary.
+            repeat(3) {
+                val pkg = focusedPackage()
+                if (pkg in pickers && device.currentPackageName == pkg) {
+                    assertTrue(device.pressBack())
+                    val deadline = android.os.SystemClock.elapsedRealtime() + 4_000L
+                    do {
+                        if (focusedPackage() == context.packageName) break
+                        android.os.SystemClock.sleep(250)
+                    } while (android.os.SystemClock.elapsedRealtime() < deadline)
+                    device.waitForIdle(1_000)
+                }
             }
-            android.os.SystemClock.sleep(200)
-        } while (android.os.SystemClock.elapsedRealtime() < deadline)
-        assertTrue("System document creation picker did not open", opened)
-        device.pressBack()
-        visible("Создать резервную копию")
-        assertEquals("Cancellation changed verified backup metadata", before, prefs.all.toMap())
-        assertEquals("Cancellation changed the diary", snapshot, runBlocking { dao.snapshotBackup() })
+            assertEquals("Picker cancellation must return to the diary", context.packageName, focusedPackage())
+            visible("Последняя проверенная копия")
+            visible("Создать резервную копию")
+            assertEquals("Cancellation changed verified backup metadata", before, prefs.all.toMap())
+            assertEquals("Cancellation changed the diary", snapshot, runBlocking { dao.snapshotBackup() })
+            capture("backup-picker-cancelled")
+        } catch (failure: Throwable) {
+            runCatching { capture("backup-picker-failure") }
+            runCatching { device.dumpWindowHierarchy(java.io.File(context.cacheDir, "ui-review/backup-picker-failure.xml")) }
+            runCatching {
+                java.io.File(context.cacheDir, "ui-review/backup-picker-failure-window.txt")
+                    .writeText(device.executeShellCommand("dumpsys window"))
+            }
+            throw failure
+        }
     }
 
     /** Display counts from an actual verified archive, even after the live diary changes.
