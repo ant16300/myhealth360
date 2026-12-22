@@ -1081,9 +1081,24 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
         }
     }
     val unit = when (type) { "Вес" -> "кг"; "Талия" -> "см"; "Пульс" -> "уд/мин"; "Температура" -> "°C"; "Глюкоза" -> "ммоль/л"; "Сон" -> "ч"; "Шаги" -> "шагов"; "Вода" -> "мл"; "Тренировка" -> "мин"; "Самочувствие", "Настроение" -> "балл/5"; else -> "мм рт. ст." }
-    AlertDialog(onDismissRequest = ::requestDismiss, title = { Text(if (initial == null) "Новое измерение" else "Изменить измерение") }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            TextButton(enabled = !saving, onClick = {
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = ::requestDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)
+    ) {
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = ::requestDismiss, enabled = !saving) {
+                        Icon(Icons.Default.ArrowBack, "Назад")
+                    }
+                    Text(if (initial == null) "Новое измерение" else "Изменить измерение",
+                        modifier = Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold)
+                }
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = !saving, onClick = {
                 val cal = java.util.Calendar.getInstance().apply { timeInMillis = timestamp }
                 android.app.DatePickerDialog(context, { _, y, month, day ->
                     cal.set(y, month, day)
@@ -1093,42 +1108,58 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
                         timestamp = cal.timeInMillis
                     }, cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE), true).show()
                 }, cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH), cal.get(java.util.Calendar.DAY_OF_MONTH)).apply { datePicker.maxDate = System.currentTimeMillis() }.show()
-            }) { Icon(Icons.Default.CalendarToday, null); Spacer(Modifier.width(6.dp)); Text(dateTime(timestamp)) }
+            }) { Icon(Icons.Default.CalendarToday, null); Spacer(Modifier.width(6.dp)); Text(dateTime(timestamp), Modifier.weight(1f)); Icon(Icons.Default.Edit, null) }
             var expanded by remember { mutableStateOf(false) }
             ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { if (initial == null && !saving) expanded = it }) {
                 OutlinedTextField(type, {}, readOnly = true, label = { Text("Показатель") }, modifier = Modifier.menuAnchor().fillMaxWidth())
                 ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { listOf("Давление", "Пульс", "Вес", "Талия", "Температура", "Глюкоза", "Сон", "Шаги", "Вода", "Тренировка", "Самочувствие", "Настроение").forEach { DropdownMenuItem(text = { Text(it) }, onClick = { type = it; expanded = false }) } }
             }
-            OutlinedTextField(a, { a = it }, enabled = !saving, modifier = Modifier.fillMaxWidth(),
-                textStyle = MaterialTheme.typography.headlineSmall,
-                label = { Text(if (type == "Давление") "Верхнее давление" else "Значение") },
-                keyboardOptions = KeyboardOptions(keyboardType = if (type in listOf("Давление", "Пульс")) KeyboardType.Number else KeyboardType.Decimal), singleLine = true)
             if (type == "Давление") {
-                OutlinedTextField(b, { b = it }, enabled = !saving, modifier = Modifier.fillMaxWidth(),
-                    textStyle = MaterialTheme.typography.headlineSmall, label = { Text("Нижнее давление") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
-                if (initial == null) OutlinedTextField(pulse, { pulse = it }, enabled = !saving, modifier = Modifier.fillMaxWidth(),
-                    textStyle = MaterialTheme.typography.headlineSmall, label = { Text("Пульс, уд/мин (необязательно)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val effectiveWidth = maxWidth.value / maxOf(1f, androidx.compose.ui.platform.LocalDensity.current.fontScale)
+                    if (effectiveWidth >= 350f) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            MeasurementValueTile(a, { a = it }, "Верхнее давление", unit, !saving, KeyboardType.Number, Modifier.weight(1f), hasNext = true)
+                            MeasurementValueTile(b, { b = it }, "Нижнее давление", unit, !saving, KeyboardType.Number, Modifier.weight(1f), hasNext = initial == null)
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            MeasurementValueTile(a, { a = it }, "Верхнее давление", unit, !saving, KeyboardType.Number, Modifier.fillMaxWidth(), hasNext = true)
+                            MeasurementValueTile(b, { b = it }, "Нижнее давление", unit, !saving, KeyboardType.Number, Modifier.fillMaxWidth(), hasNext = initial == null)
+                        }
+                    }
+                }
+                if (initial == null) MeasurementValueTile(pulse, { pulse = it }, "Пульс, уд/мин (необязательно)", "уд/мин", !saving, KeyboardType.Number, Modifier.fillMaxWidth())
+            } else {
+                MeasurementValueTile(a, { a = it }, "Значение", unit, !saving,
+                    if (type == "Пульс") KeyboardType.Number else KeyboardType.Decimal, Modifier.fillMaxWidth())
             }
-            TextButton(enabled = !saving, onClick = { noteExpanded = !noteExpanded }) {
-                Text(if (noteExpanded) "Свернуть примечание" else "Добавить примечание")
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel),
+                shape = RoundedCornerShape(20.dp)) {
+                Column(Modifier.padding(12.dp)) {
+                    TextButton(modifier = Modifier.fillMaxWidth(), enabled = !saving, onClick = { noteExpanded = !noteExpanded }) {
+                        Icon(Icons.Default.Notes, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (noteExpanded) "Свернуть примечание" else "Добавить примечание", Modifier.weight(1f))
+                        Icon(if (noteExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
+                    }
+                    if (noteExpanded) OutlinedTextField(note, { note = it }, enabled = !saving,
+                        modifier = Modifier.fillMaxWidth(), label = { Text("Примечание (необязательно)") })
+                }
             }
-            if (noteExpanded) OutlinedTextField(note, { note = it }, enabled = !saving, modifier = Modifier.fillMaxWidth(),
-                label = { Text("Примечание (необязательно)") })
             if (invalid) Text("Проверьте введённые значения и дату измерения.", color = MaterialTheme.colorScheme.error)
             if (saveFailed) Text("Не удалось сохранить измерение. Введённые данные остались в форме.", color = MaterialTheme.colorScheme.error)
             if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
-        }
-    }, confirmButton = { TextButton(enabled = !saving, onClick = {
+                }
+                Button(modifier = Modifier.fillMaxWidth(), enabled = !saving, onClick = {
         val av = a.replace(',', '.').toDoubleOrNull()
         val bv = if (type == "Давление") b.replace(',', '.').toDoubleOrNull() else null
         val pv = if (type == "Давление" && pulse.isNotBlank()) pulse.replace(',', '.').toDoubleOrNull() else null
         if (av != null && av.isFinite() && av >= 0 && (type != "Давление" || (bv != null && bv.isFinite() && bv > 0 && av > bv)) && (type != "Давление" || pulse.isBlank() || (pv != null && pv.isFinite() && pv > 0))) {
-            if (timestamp > System.currentTimeMillis()) { invalid = true; return@TextButton }
+            if (timestamp > System.currentTimeMillis()) { invalid = true; return@Button }
             val records = mutableListOf(Measurement(id = initial?.id ?: 0, type = type, value1 = av, value2 = bv, unit = initial?.unit ?: unit, note = note, measuredAt = timestamp))
             if (type == "Давление" && pv != null) records += Measurement(type = "Пульс", value1 = pv, unit = "уд/мин", note = "Записан вместе с давлением", measuredAt = timestamp)
-            if (saving) return@TextButton
+            if (saving) return@Button
             saving = true
             invalid = false
             saveFailed = false
@@ -1139,7 +1170,15 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
                 finally { saving = false }
             }
         } else { invalid = true }
-    }) { Text("Сохранить") } }, dismissButton = { TextButton(enabled = !saving, onClick = ::requestDismiss) { Text("Отмена") } })
+                }) {
+                    Icon(Icons.Default.Check, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Сохранить")
+                }
+                TextButton(modifier = Modifier.fillMaxWidth(), enabled = !saving, onClick = ::requestDismiss) { Text("Отмена") }
+            }
+        }
+    }
     if (discardRequested) AlertDialog(
         onDismissRequest = { discardRequested = false },
         title = { Text("Отменить ввод?") },
@@ -1148,6 +1187,24 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
         dismissButton = { TextButton(onClick = { discardRequested = false }) { Text("Продолжить ввод") } }
     )
 }
+
+@Composable private fun MeasurementValueTile(value: String, onChange: (String) -> Unit, label: String,
+    unit: String, enabled: Boolean, keyboard: KeyboardType, modifier: Modifier, hasNext: Boolean = false) {
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    Card(modifier, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            OutlinedTextField(value, onChange, enabled = enabled, modifier = Modifier.fillMaxWidth(),
+                textStyle = MaterialTheme.typography.headlineMedium, label = { Text(label) },
+                keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = if (hasNext) androidx.compose.ui.text.input.ImeAction.Next else androidx.compose.ui.text.input.ImeAction.Done),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                    onNext = { focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Next) },
+                    onDone = { focusManager.clearFocus() }), singleLine = true,
+                shape = RoundedCornerShape(16.dp))
+            Text(unit, color = Muted, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
 
 @Composable private fun MedicinesScreen(items: List<Medicine>, intakes: List<MedicationIntake>, onSave: (Medicine) -> Unit, onDelete: (Long) -> Unit, onToggle: (Medicine) -> Unit, onTake: (Medicine) -> Unit) {
     var show by remember { mutableStateOf(false) }
