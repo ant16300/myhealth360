@@ -367,33 +367,56 @@ class UiNavigationSmokeTest {
             openMore("Аналитика", "Аналитика")
             val beforeAnalytics = runBlocking { dao.exportMeasurements() }
             // Slow bounded scrolling through the actual summary, including large fonts.
-            fun reveal(selector: androidx.test.uiautomator.BySelector, description: String, down: Boolean = true) {
-                val top = device.displayHeight * 28 / 100
-                val bottom = device.displayHeight * 75 / 100
-                repeat(24) {
-                    val node = device.findObject(selector)
-                    if (node != null && !node.visibleBounds.isEmpty &&
-                        node.visibleBounds.centerY() in top..bottom) return
-                    assertTrue(device.swipe(device.displayWidth / 2, if (down) bottom else top,
-                        device.displayWidth / 2, if (down) top else bottom, 90))
+            fun reveal(selector: androidx.test.uiautomator.BySelector, description: String, down: Boolean = true): Rect {
+                val top = device.displayHeight * 24 / 100
+                val bottom = device.displayHeight * 80 / 100
+                val middle = (top + bottom) / 2
+                val delta = device.displayHeight / 7
+                repeat(40) {
+                    var forward = down
+                    try {
+                        val node = device.findObject(selector)
+                        if (node != null && !node.visibleBounds.isEmpty) {
+                            val bounds = node.visibleBounds
+                            if (bounds.centerY() in top..bottom) return bounds
+                            // If visible but clipped, move toward the actual target rather
+                            // than continuing past it in the initially requested direction.
+                            forward = bounds.centerY() > bottom
+                        }
+                    } catch (_: androidx.test.uiautomator.StaleObjectException) { }
+                    assertTrue(device.swipe(device.displayWidth / 2,
+                        if (forward) middle + delta else middle - delta,
+                        device.displayWidth / 2, if (forward) middle - delta else middle + delta, 90))
+                    android.os.SystemClock.sleep(350)
                     device.waitForIdle(1_000)
                 }
-                val node = device.findObject(selector)
-                assertNotNull("Analytics element missing: $description", node)
-                assertFalse("Analytics element off screen: $description", requireNotNull(node).visibleBounds.isEmpty)
+                throw AssertionError("Analytics element missing or not safely visible: $description")
             }
-            reveal(By.text("Среднее давление"), "pressure summary")
-            reveal(By.text("Динамика давления"), "pressure chart")
-            reveal(By.text("Сравнение периодов"), "period comparison")
-            tap("Сравнение периодов")
-            reveal(By.textStartsWith("Текущий:"), "actual current interval")
-            reveal(By.textStartsWith("Предыдущий:"), "actual previous interval")
-            // Return to the heading before collapsing the comparison.
-            reveal(By.text("Сравнение периодов"), "period comparison", down = false)
-            tap("Сравнение периодов")
-            reveal(By.text("Подробности измерений"), "measurement details")
-            tap("Подробности измерений")
-            reveal(By.text("Наблюдения"), "observations")
+            fun toggle(tag: String) {
+                val selector = By.res(tag)
+                reveal(selector, tag)
+                val node = requireNotNull(device.findObject(selector))
+                assertTrue("Disclosure card must be clickable: $tag", node.isClickable)
+                val bounds = node.visibleBounds
+                assertTrue(device.click(bounds.centerX(), bounds.centerY()))
+                device.waitForIdle(2_000)
+            }
+            try {
+                reveal(By.text("Среднее давление"), "pressure summary")
+                reveal(By.text("Динамика давления"), "pressure chart")
+                toggle("analytics-comparison")
+                reveal(By.textStartsWith("Текущий:"), "actual current interval")
+                reveal(By.textStartsWith("Предыдущий:"), "actual previous interval")
+                reveal(By.res("analytics-comparison"), "period comparison", down = false)
+                toggle("analytics-comparison")
+                assertFalse("Collapsed comparison still visible", device.hasObject(By.textStartsWith("Текущий:")))
+                toggle("analytics-details")
+                reveal(By.text("Наблюдения"), "observations")
+            } catch (failure: Throwable) {
+                runCatching { capture("analytics-failure") }
+                runCatching { device.dumpWindowHierarchy(java.io.File(context.cacheDir, "ui-review/analytics-failure.xml")) }
+                throw failure
+            }
             assertEquals(beforeAnalytics, runBlocking { dao.exportMeasurements() })
             tap("Главная")
             openMore("Аналитика", "Аналитика")

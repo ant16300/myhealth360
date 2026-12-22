@@ -1760,7 +1760,7 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
         Text("Для графика давления нужны сопоставимые измерения в одинаковых единицах.",
             color = Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 8.dp))
     }
-    AnalyticsDisclosure("Сравнение периодов", comparisonExpanded) { comparisonExpanded = !comparisonExpanded }
+    AnalyticsDisclosure("Сравнение периодов", "analytics-comparison", comparisonExpanded) { comparisonExpanded = !comparisonExpanded }
     if (comparisonExpanded) {
     Text("Текущий: ${dateTime(windows.current.first)} — ${dateTime(windows.current.last)}", color = Muted, fontSize = 11.sp)
     Text("Предыдущий: ${dateTime(windows.prior.first)} — ${dateTime(windows.prior.last)}", color = Muted, fontSize = 11.sp)
@@ -1794,7 +1794,7 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
     }
     }
     EventComparisonCard(items, reminders, period)
-    AnalyticsDisclosure("Подробности измерений", detailsExpanded) { detailsExpanded = !detailsExpanded }
+    AnalyticsDisclosure("Подробности измерений", "analytics-details", detailsExpanded) { detailsExpanded = !detailsExpanded }
     if (detailsExpanded) {
     if (pressure.isNotEmpty() && pressure.map { it.unit }.distinct().size == 1) {
         ru.health360.app.data.PressureStats.byTimeOfDay(pressure, java.time.ZoneId.systemDefault()).forEach { stat ->
@@ -1820,7 +1820,7 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
         if (isEmpty()) add("Пока недостаточно данных для автоматических наблюдений.")
     }
     Card(Modifier.fillMaxWidth().padding(top = 10.dp), colors = CardDefaults.cardColors(containerColor = PanelRaised), shape = RoundedCornerShape(18.dp)) { Column(Modifier.padding(15.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.Lightbulb, null, tint = Mint); Text("  Наблюдения", color = Mint, fontWeight = FontWeight.Bold) }
+        Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.Lightbulb, null, tint = Mint); Spacer(Modifier.width(8.dp)); Text("Наблюдения", color = Mint, fontWeight = FontWeight.Bold) }
         Text("Наблюдения по сохранённым данным. Они не устанавливают причины изменений, не являются диагнозом и не заменяют врача.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp, bottom = 8.dp))
         insights.forEach { Text("• $it", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp)) }
         Text("Отметок приёма препаратов за всё время: ${intakes.size}", color = Mint, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
@@ -1862,8 +1862,10 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
     }
 }
 
-@Composable private fun AnalyticsDisclosure(title: String, expanded: Boolean, onToggle: () -> Unit) {
-    Card(onClick = onToggle, modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable private fun AnalyticsDisclosure(title: String, tag: String, expanded: Boolean, onToggle: () -> Unit) {
+    Card(onClick = onToggle, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
+        .semantics { testTagsAsResourceId = true }.testTag(tag),
         shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
