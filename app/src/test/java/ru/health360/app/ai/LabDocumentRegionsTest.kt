@@ -26,5 +26,6 @@ class LabDocumentRegionsTest {
         assertFalse(LabDocumentRegions.multiple(image().also { sheet(it,0,0,360,300) },w,h))
         assertFalse(LabDocumentRegions.multiple(image().also { sheet(it,20,20,240,250); sheet(it,285,30,40,40) },w,h))
         assertFalse(LabDocumentRegions.multiple(image().also { sheet(it,40,20,270,260); rect(it,40,140,270,2,40) },w,h))
+        assertFalse("Printed dark header band is not a second document", LabDocumentRegions.multiple(image().also { sheet(it,40,20,270,260); rect(it,40,140,270,20,10) },w,h))
     }
 }
