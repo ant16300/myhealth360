@@ -159,7 +159,12 @@ internal object StreamArchive {
                 val target = context.contentResolver.openOutputStream(uri, "wt") ?: error("Не удалось открыть файл")
                 target.use { output -> candidate.inputStream().use { it.copyTo(output, 64 * 1024) } }
                 // The provider may fail independently. Re-read the actual saved file.
-                preparePlain(context, uri).discard()
+                val verified = preparePlain(context, uri)
+                try {
+                    BackupContents(verified.payload.measurements.size, verified.payload.medicines.size,
+                        requireNotNull(verified.documents).size, verified.payload.reminders.size,
+                        verified.payload.intakes.size)
+                } finally { verified.discard() }
             } finally { candidate.delete() }
         }
 

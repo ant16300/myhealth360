@@ -7,6 +7,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.shape.RoundedCornerShape
+import ru.health360.app.data.BackupContents
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -17,25 +22,41 @@ import java.util.Locale
 
 @Composable
 internal fun BackupScreen(lastVerifiedAt: Long, hasShareableCopy: Boolean, busy: Boolean,
-    onCreate: () -> Unit, onShare: () -> Unit, onRestore: () -> Unit) {
+    onCreate: () -> Unit, onShare: () -> Unit, onRestore: () -> Unit, contents: BackupContents? = null) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Резервное копирование", style = MaterialTheme.typography.headlineSmall)
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Последняя проверенная копия", style = MaterialTheme.typography.titleMedium)
-                Text(if (lastVerifiedAt > 0) SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date(lastVerifiedAt))
-                    else "Копия ещё не создана")
+        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(Icons.Outlined.Storage, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Последняя проверенная копия", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(if (lastVerifiedAt > 0) SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date(lastVerifiedAt))
+                            else "Копия ещё не создана", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if (lastVerifiedAt > 0 && contents != null) {
+                    HorizontalDivider()
+                    BackupCountRow("Измерения", contents.measurements)
+                    BackupCountRow("Препараты", contents.medicines)
+                    BackupCountRow("Медицинские документы", contents.documents)
+                    BackupCountRow("Напоминания и события", contents.reminders)
+                    BackupCountRow("Отметки приёма препаратов", contents.intakes)
+                } else if (lastVerifiedAt > 0) {
+                    Text("Состав этой копии неизвестен. Будет показан после создания новой проверенной копии.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
                 Text("Дата не подтверждает, что копия хранится вне телефона.", style = MaterialTheme.typography.bodySmall)
             }
         }
-        Button(onClick = onCreate, modifier = Modifier.fillMaxWidth(), enabled = !busy) {
+        Button(onClick = onCreate, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = !busy, shape = RoundedCornerShape(16.dp)) {
             Icon(Icons.Default.FileDownload, null); Spacer(Modifier.width(8.dp)); Text("Создать резервную копию")
         }
         OutlinedButton(onClick = onShare, modifier = Modifier.fillMaxWidth(), enabled = !busy && hasShareableCopy) {
             Icon(Icons.Default.Share, null); Spacer(Modifier.width(8.dp)); Text("Поделиться копией")
         }
-        OutlinedButton(onClick = onRestore, modifier = Modifier.fillMaxWidth(), enabled = !busy) {
+        OutlinedButton(onClick = onRestore, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = !busy, shape = RoundedCornerShape(16.dp)) {
             Icon(Icons.Default.FileUpload, null); Spacer(Modifier.width(8.dp)); Text("Восстановить данные")
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -47,5 +68,13 @@ internal fun BackupScreen(lastVerifiedAt: Long, hasShareableCopy: Boolean, busy:
                     color = MaterialTheme.colorScheme.error)
             }
         }
+    }
+}
+
+@Composable
+private fun BackupCountRow(label: String, count: Int) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(count.toString(), fontWeight = FontWeight.SemiBold)
     }
 }

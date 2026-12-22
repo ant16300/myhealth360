@@ -325,6 +325,7 @@ class MainActivity : ComponentActivity() {
     val backupPrefs = remember { context.getSharedPreferences("verified_backup", android.content.Context.MODE_PRIVATE) }
     var lastBackupAt by remember { mutableLongStateOf(backupPrefs.getLong("last_verified_at", 0L)) }
     var lastBackupUri by remember { mutableStateOf(backupPrefs.getString("last_uri", null)) }
+    var lastBackupContents by remember { mutableStateOf(ru.health360.app.data.BackupContents.decode(backupPrefs.getString("last_verified_contents", null))) }
     val exportBackup = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val uri = result.data?.data
         if (result.resultCode == android.app.Activity.RESULT_OK && uri != null && !backupBusy) {
@@ -333,10 +334,13 @@ class MainActivity : ComponentActivity() {
                 try {
                     val (payload, archive) = dao.snapshotWithDocuments()
                     require(uri.toString() != lastBackupUri) { "Выберите новый файл, не заменяя последнюю проверенную копию" }
-                    StreamArchive.exportPlain(context, uri, payload.copy(appearanceMode = appearance), archive)
+                    val verifiedContents = StreamArchive.exportPlain(context, uri, payload.copy(appearanceMode = appearance), archive)
                     runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                     val verifiedAt = System.currentTimeMillis()
-                    backupPrefs.edit().putLong("last_verified_at", verifiedAt).putString("last_uri", uri.toString()).apply()
+                    backupPrefs.edit().putLong("last_verified_at", verifiedAt)
+                        .putString("last_uri", uri.toString())
+                        .putString("last_verified_contents", verifiedContents.encode()).apply()
+                    lastBackupContents = verifiedContents
                     lastBackupAt = verifiedAt
                     lastBackupUri = uri.toString()
                     Toast.makeText(context, "Резервная копия создана и проверена", Toast.LENGTH_LONG).show()
@@ -573,7 +577,7 @@ class MainActivity : ComponentActivity() {
                     context.startActivity(Intent.createChooser(intent, "Открыть документ"))
                 }.onFailure { Toast.makeText(context, "Не удалось открыть документ. Проверьте доступность файла и наличие приложения для просмотра.", Toast.LENGTH_LONG).show() } }, onDelete = { id -> scope.launch { val old = dao.exportDocuments().firstOrNull { it.id == id }; dao.deleteDocument(id); old?.let { ArchiveBackup.deleteOwned(context, it.uri) } } })
                 6 -> LabPhotoScreen(dao)
-                7 -> BackupScreen(lastBackupAt, lastBackupUri != null, backupBusy, onCreate = ::createBackup,
+                7 -> BackupScreen(lastBackupAt, lastBackupUri != null, backupBusy, contents = lastBackupContents, onCreate = ::createBackup,
                     onShare = ::shareBackup, onRestore = { if (!backupBusy) importBackup.launch(arrayOf("*/*")) })
                 9 -> AppearanceScreen(appearance, onAppearance)
                 else -> AboutAppScreen(version = packageInfo.versionName ?: "—", updateEnabled = updateEnabled, onUpdateEnabled = { updateEnabled = it; updatePrefs.edit().putBoolean("enabled", it).apply() }, updateStatus = updateStatus, checking = checkingUpdate, updateTag = updateTag, onCheck = { scope.launch { checkRelease(true) } }, onErase = {
