@@ -488,47 +488,56 @@ class MainActivity : ComponentActivity() {
                     selected = tab == 0,
                     modifier = Modifier.weight(if (compactNavigation) 1.05f else 1f),
                     onClick = { tab = 0; moreMenuExpanded = false },
-                    icon = { Icon(Icons.Default.Home, contentDescription = "Главная") },
-                    label = { Text("Главная", maxLines = 2, softWrap = true, fontSize = 11.sp, letterSpacing = 0.sp) }
+                    icon = { Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_nav_home), contentDescription = "Главная") },
+                    label = { Text("Главная", maxLines = 2, softWrap = true, fontSize = 11.sp, letterSpacing = 0.sp) },
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = Mint, selectedTextColor = Mint,
+                        indicatorColor = Mint.copy(alpha = .14f), unselectedIconColor = Muted, unselectedTextColor = Muted)
                 )
                 NavigationBarItem(
                     selected = tab == 1,
                     modifier = Modifier.weight(if (compactNavigation) 1.20f else 1f),
                     onClick = { tab = 1; moreMenuExpanded = false },
                     icon = { Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_diary_heart_pulse), contentDescription = "Дневник") },
-                    label = { Text("Дневник", maxLines = 2, softWrap = true, fontSize = 11.sp, letterSpacing = 0.sp) }
+                    label = { Text("Дневник", maxLines = 2, softWrap = true, fontSize = 11.sp, letterSpacing = 0.sp) },
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = Mint, selectedTextColor = Mint,
+                        indicatorColor = Mint.copy(alpha = .14f), unselectedIconColor = Muted, unselectedTextColor = Muted)
                 )
                 NavigationBarItem(
                     selected = tab == 2,
                     onClick = { tab = 2; moreMenuExpanded = false },
                     modifier = Modifier.weight(if (compactNavigation) 1.40f else 1f),
-                    icon = { Icon(Icons.Default.Medication, contentDescription = "Лекарства") },
+                    icon = { Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_nav_pill), contentDescription = "Лекарства") },
                     // The approved navigation labels stay unchanged. Give the longest
                     // label more horizontal space rather than shrinking the system font.
-                    label = { Text("Лекарства", maxLines = 2, softWrap = true, fontSize = 11.sp, letterSpacing = 0.sp) }
+                    label = { Text("Лекарства", maxLines = 2, softWrap = true, fontSize = 11.sp, letterSpacing = 0.sp) },
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = Mint, selectedTextColor = Mint,
+                        indicatorColor = Mint.copy(alpha = .14f), unselectedIconColor = Muted, unselectedTextColor = Muted)
                 )
                 NavigationBarItem(
                     selected = tab >= 3,
                     modifier = Modifier.weight(if (compactNavigation) .75f else 1f),
                     onClick = { moreMenuExpanded = true },
-                    icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "Ещё") },
-                    label = { Text("Ещё", maxLines = 2, softWrap = true, fontSize = 11.sp, letterSpacing = 0.sp) }
+                    icon = { Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_nav_more), contentDescription = "Ещё") },
+                    label = { Text("Ещё", maxLines = 2, softWrap = true, fontSize = 11.sp, letterSpacing = 0.sp) },
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = Mint, selectedTextColor = Mint,
+                        indicatorColor = Mint.copy(alpha = .14f), unselectedIconColor = Muted, unselectedTextColor = Muted)
                 )
             }
             DropdownMenu(expanded = moreMenuExpanded, onDismissRequest = { moreMenuExpanded = false }) {
                 val moreItems = listOf(
-                    Triple("Напоминания", Icons.Default.Notifications, 3),
-                    Triple("Аналитика", Icons.Default.Insights, 4),
-                    Triple("Архив", Icons.Default.FolderOpen, 5),
-                    Triple("Анализы", Icons.Default.Description, 6),
-                    Triple("Резервное копирование", Icons.Default.Storage, 7),
-                    Triple("Оформление", Icons.Default.Palette, 9),
-                    Triple("О приложении", Icons.Default.Info, 8)
+                    Triple("Напоминания", R.drawable.ic_nav_bell, 3),
+                    Triple("Аналитика", R.drawable.ic_nav_chart, 4),
+                    Triple("Архив", R.drawable.ic_nav_folder, 5),
+                    Triple("Анализы", R.drawable.ic_nav_document, 6),
+                    Triple("Резервное копирование", R.drawable.ic_nav_backup, 7),
+                    Triple("Оформление", R.drawable.ic_nav_palette, 9),
+                    Triple("О приложении", R.drawable.ic_nav_info, 8)
                 )
                 moreItems.forEach { (label, icon, destination) ->
                     DropdownMenuItem(
                         text = { Text(label) },
-                        leadingIcon = { Icon(icon, contentDescription = null) },
+                        leadingIcon = { Icon(androidx.compose.ui.res.painterResource(icon), contentDescription = null, tint = Mint) },
+                        trailingIcon = { Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Muted) },
                         onClick = { tab = destination; moreMenuExpanded = false }
                     )
                 }
@@ -1070,26 +1079,96 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
     val editing = items.firstOrNull { it.id == editingId }
     var deleting by remember { mutableStateOf<Measurement?>(null) }
     var filter by rememberSaveable { mutableStateOf("Все") }
-    ScreenTitle("Дневник показателей", "Давление, пульс, вес, талия, сон, шаги, вода, тренировки и самочувствие")
-    Button(onClick = { show = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Добавить измерение") }
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        (listOf("Все") + items.map { it.type }.distinct().sorted()).forEach { label -> FilterChip(selected = filter == label, onClick = { filter = label }, label = { Text(label) }) }
+    var graph by rememberSaveable { mutableStateOf(false) }
+    val types = remember(items) { listOf("Все") + items.map { it.type }.distinct().sorted() }
+    val selected = filter.takeIf { it in types } ?: "Все"
+    val shown = remember(items, selected) {
+        (if (selected == "Все") items else items.filter { it.type == selected })
+            .sortedWith(compareByDescending<Measurement> { it.measuredAt }.thenByDescending { it.id })
     }
-    val shown = if (filter == "Все") items else items.filter { it.type == filter }
-    if (shown.isEmpty()) Text("Нет записей. Добавьте измерение.", color = Muted, modifier = Modifier.padding(vertical = 12.dp))
-    LazyColumn { items(shown, key = { it.id }) { item ->
-        Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
-            Row(Modifier.padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(item.type, color = Muted, fontSize = 13.sp)
-                    Text(measurementValue(item), fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                    Text(dateTime(item.measuredAt) + if (item.note.isNotBlank()) " · ${item.note}" else "", color = Muted, fontSize = 11.sp)
+    val zone = java.time.ZoneId.systemDefault()
+    val days = remember(shown, zone) { shown.groupBy { Instant.ofEpochMilli(it.measuredAt).atZone(zone).toLocalDate() } }
+    val dayFormat = remember { java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy, EEEE", Locale("ru", "RU")) }
+    Text("Дневник показателей", style = MaterialTheme.typography.headlineSmall,
+        fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 8.dp))
+    Button(onClick = { show = true }, modifier = Modifier.fillMaxWidth()) {
+        Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Добавить измерение")
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(selected = !graph, onClick = { graph = false }, label = { Text("Список") }, modifier = Modifier.weight(1f))
+        FilterChip(selected = graph, onClick = { graph = true }, label = { Text("График") }, modifier = Modifier.weight(1f))
+    }
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        types.forEach { label -> FilterChip(selected = selected == label, onClick = { filter = label }, label = { Text(label) }) }
+    }
+    if (graph) {
+        // Never mix different units or types on one scale. Invalid entries remain
+        // visible/editable in the diary but cannot become points on a graph.
+        val groups = remember(shown) { shown.groupBy { it.type to it.unit }.entries.toList() }
+        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(bottom = 16.dp)) {
+            item {
+                Text("Динамика измерений", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                if (groups.isEmpty()) Text("Нет записей. Добавьте измерение.", color = Muted)
+            }
+            items(groups) { entry ->
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(entry.key.first, fontWeight = FontWeight.SemiBold)
+                    val valid = entry.value.filter(PersonalAnalytics::valid)
+                    if (valid.size < 2) {
+                        Text("Для графика нужно не менее двух корректных измерений в одинаковых единицах.", color = Muted)
+                    } else if (entry.key.first == "Давление") {
+                        PressureTrend(valid)
+                    } else {
+                        TrendChart(valid)
+                    }
+                    if (valid.size != entry.value.size)
+                        Text("Некорректные записи не включены в график. Их можно исправить в списке.", color = Muted,
+                            style = MaterialTheme.typography.bodySmall)
                 }
-                IconButton(onClick = { editingId = item.id }) { Icon(Icons.Default.Edit, "Изменить запись") }
-                IconButton(onClick = { deleting = item }) { Icon(Icons.Default.Delete, "Удалить запись", tint = Muted) }
             }
         }
-    } }
+    } else {
+        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp),
+            contentPadding = PaddingValues(bottom = 16.dp)) {
+            if (shown.isEmpty()) item { Text("Нет записей. Добавьте измерение.", color = Muted, modifier = Modifier.padding(vertical = 12.dp)) }
+            days.forEach { (day, rows) ->
+                item(key = "diary-day-$day") {
+                    Text(day.format(dayFormat), color = Muted, style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
+                }
+                items(rows, key = { it.id }) { row ->
+                    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                        Row(Modifier.padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(when (row.type) {
+                                        "Давление" -> Icons.Default.MonitorHeart
+                                        "Пульс" -> Icons.Default.FavoriteBorder
+                                        "Вес" -> Icons.Default.FitnessCenter
+                                        else -> Icons.Default.ShowChart
+                                    }, null, tint = Mint, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(row.type, color = Muted, style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.weight(1f))
+                                }
+                                Text(measurementValue(row), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                val time = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
+                                    .format(Instant.ofEpochMilli(row.measuredAt).atZone(zone))
+                                Text(time, color = Muted, style = MaterialTheme.typography.bodySmall)
+                                if (row.note.isNotBlank()) Text(row.note, color = Muted, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Column {
+                                IconButton(onClick = { editingId = row.id }) { Icon(Icons.Default.Edit, "Изменить запись") }
+                                IconButton(onClick = { deleting = row }) { Icon(Icons.Default.Delete, "Удалить запись", tint = Muted) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     if (show || editing != null) key(editingId) {
         MeasurementDialog(initial = editing, onDismiss = { show = false; editingId = 0L },
             onSave = { onAdd(it); show = false; editingId = 0L })
@@ -1567,23 +1646,53 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
 
 @Composable private fun AnalyticsScreen(items: List<Measurement>, intakes: List<MedicationIntake>, reminders: List<Reminder>, dao: HealthDao, onPdf: (Int) -> Unit, onCsv: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-    var period by remember { mutableIntStateOf(30) }
+    var period by rememberSaveable { mutableIntStateOf(30) }
+    var detailsExpanded by rememberSaveable { mutableStateOf(false) }
+    var comparisonExpanded by rememberSaveable { mutableStateOf(false) }
     val now = remember(period, items) { System.currentTimeMillis() }
     val windows = remember(now, period) { PersonalAnalytics.windows(now, period) }
     val filtered = remember(items, windows) { PersonalAnalytics.rows(items, windows.current) }
     val previous = remember(items, windows) { PersonalAnalytics.rows(items, windows.prior) }
-    ScreenTitle("Аналитика", "Локальная сводка и динамика без постановки диагнозов")
+    Text("Аналитика", style = MaterialTheme.typography.headlineSmall,
+        fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 8.dp))
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf(7,14,30,90,365).forEach { days -> FilterChip(selected = period == days, onClick = { period = days }, label = { Text(russianQuantity(R.plurals.days, days)) }) } }
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onClick = { onPdf(period) }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.PictureAsPdf, null); Spacer(Modifier.width(3.dp)); Text("Отчёт врачу") }
     }
     OutlinedButton(onClick = onCsv, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.TableChart, null); Spacer(Modifier.width(7.dp)); Text("Экспорт измерений в CSV") }
-    EventComparisonCard(items, reminders, period)
-    if (filtered.isEmpty()) Text("За выбранный период записей нет.", color = Muted, modifier = Modifier.padding(top = 18.dp))
-    Text("Сравнение периодов", fontWeight = FontWeight.SemiBold, fontSize = 17.sp, modifier = Modifier.padding(top = 12.dp))
+    if (filtered.isEmpty()) Text("За выбранный период записей нет.", color = Muted, modifier = Modifier.padding(top = 12.dp))
+    Text("С " + dateTime(windows.current.first) + " по " + dateTime(windows.current.last),
+        color = Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 8.dp))
+    val pressure = filtered.filter { it.type == "Давление" && it.value2 != null }.sortedBy { it.measuredAt }
+    val summaryTypes = listOf("Давление", "Пульс", "Вес")
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val effectiveWidth = maxWidth.value / maxOf(1f, androidx.compose.ui.platform.LocalDensity.current.fontScale)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            AnalyticsSummaryCard("Давление", filtered, Modifier.fillMaxWidth())
+            if (effectiveWidth >= 320f) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AnalyticsSummaryCard("Пульс", filtered, Modifier.weight(1f))
+                    AnalyticsSummaryCard("Вес", filtered, Modifier.weight(1f))
+                }
+            } else {
+                AnalyticsSummaryCard("Пульс", filtered, Modifier.fillMaxWidth())
+                AnalyticsSummaryCard("Вес", filtered, Modifier.fillMaxWidth())
+            }
+        }
+    }
+    if (pressure.size >= 2 && pressure.map { it.unit }.distinct().size == 1) {
+        Text("Динамика давления", fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
+        PressureTrend(pressure)
+    } else if (pressure.isNotEmpty()) {
+        Text("Для графика давления нужны сопоставимые измерения в одинаковых единицах.",
+            color = Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 8.dp))
+    }
+    AnalyticsDisclosure("Сравнение периодов", comparisonExpanded) { comparisonExpanded = !comparisonExpanded }
+    if (comparisonExpanded) {
     Text("Текущий: ${dateTime(windows.current.first)} — ${dateTime(windows.current.last)}", color = Muted, fontSize = 11.sp)
     Text("Предыдущий: ${dateTime(windows.prior.first)} — ${dateTime(windows.prior.last)}", color = Muted, fontSize = 11.sp)
-    listOf("Давление", "Пульс", "Вес").forEach { type ->
+    summaryTypes.forEach { type ->
         val recentMean = PersonalAnalytics.mean(filtered, type)
         val priorMean = PersonalAnalytics.mean(previous, type)
         val recentCount = filtered.count { it.type == type }
@@ -1611,20 +1720,20 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
             }
         }
     }
-    val pressure = filtered.filter { it.type == "Давление" && it.value2 != null }.sortedBy { it.measuredAt }
+    }
+    EventComparisonCard(items, reminders, period)
+    AnalyticsDisclosure("Подробности измерений", detailsExpanded) { detailsExpanded = !detailsExpanded }
+    if (detailsExpanded) {
     if (pressure.isNotEmpty() && pressure.map { it.unit }.distinct().size == 1) {
         ru.health360.app.data.PressureStats.byTimeOfDay(pressure, java.time.ZoneId.systemDefault()).forEach { stat ->
             InfoCard(stat.label, "${HealthValueFormat.vital(stat.systolic)}/${HealthValueFormat.vital(stat.diastolic)} мм рт. ст.", "Записей: ${stat.count} · ${stat.hours}")
         }
-        if (pressure.size >= 2) {
-            Text("Динамика давления", color = Mint, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp, bottom = 6.dp))
-            PressureTrend(pressure)
-        }
-    }
+     }
     filtered.groupBy { it.type }.toSortedMap().forEach { (type, list) ->
         val sorted = list.sortedBy { it.measuredAt }; val latest = sorted.last(); val first = sorted.first()
         InfoCard(type, measurementValue(latest), "Записей: ${list.size} · С ${dateTime(first.measuredAt)}")
         if (list.size >= 2 && type != "Давление" && list.map { it.unit }.distinct().size == 1) { Text("Динамика: ${if (type == "Пульс") HealthValueFormat.vital(first.value1) else fmt(first.value1)} → ${if (type == "Пульс") HealthValueFormat.vital(latest.value1) else fmt(latest.value1)} ${latest.unit}", color = Mint, fontSize = 12.sp) ; TrendChart(sorted) }
+    }
     }
     val recentPressure = pressure.takeLast(7)
     val insights = buildList {
@@ -1639,13 +1748,56 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
         if (isEmpty()) add("Пока недостаточно данных для автоматических наблюдений.")
     }
     Card(Modifier.fillMaxWidth().padding(top = 10.dp), colors = CardDefaults.cardColors(containerColor = PanelRaised), shape = RoundedCornerShape(18.dp)) { Column(Modifier.padding(15.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.Insights, null, tint = Mint); Text("  Локальный аналитик", color = Mint, fontWeight = FontWeight.Bold) }
+        Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Default.Lightbulb, null, tint = Mint); Text("  Наблюдения", color = Mint, fontWeight = FontWeight.Bold) }
         Text("Наблюдения по сохранённым данным. Они не устанавливают причины изменений, не являются диагнозом и не заменяют врача.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp, bottom = 8.dp))
         insights.forEach { Text("• $it", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp)) }
         Text("Отметок приёма препаратов за всё время: ${intakes.size}", color = Mint, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
     } }
     Text("При резком ухудшении самочувствия или тревожных симптомах обращайтесь за медицинской помощью. Не меняйте препараты по выводам приложения.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 12.dp))
     HealthConnectCard(items, dao)
+    }
+}
+
+@Composable private fun AnalyticsSummaryCard(type: String, records: List<Measurement>, modifier: Modifier) {
+    val mean = remember(records, type) { PersonalAnalytics.mean(records, type) }
+    val count = records.count { it.type == type }
+    fun display(value: Double) = if (type == "Давление" || type == "Пульс") HealthValueFormat.vital(value) else fmt(value)
+    Card(modifier, shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(when (type) {
+                    "Давление" -> Icons.Default.MonitorHeart
+                    "Пульс" -> Icons.Default.FavoriteBorder
+                    else -> Icons.Default.FitnessCenter
+                }, null, tint = Mint, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(when (type) {
+                    "Давление" -> "Среднее давление"
+                    "Пульс" -> "Средний пульс"
+                    else -> "Средний вес"
+                }, color = Muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            }
+            if (mean != null) {
+                Text(display(mean.first) + (mean.second?.let { "/" + display(it) } ?: ""),
+                    style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(mean.unit, color = Muted, style = MaterialTheme.typography.bodySmall)
+            } else {
+                Text(if (count == 0) "Нет записей" else "Несопоставимые единицы",
+                    style = MaterialTheme.typography.bodyLarge)
+            }
+            Text("Записей: " + count, color = Muted, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable private fun AnalyticsDisclosure(title: String, expanded: Boolean, onToggle: () -> Unit) {
+    Card(onClick = onToggle, modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+        shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
+        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+            Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                if (expanded) "Свернуть" else "Развернуть", tint = Mint)
+        }
     }
 }
 

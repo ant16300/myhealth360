@@ -224,6 +224,15 @@ class UiNavigationSmokeTest {
             assertEquals(72.0, pulse.value1, 0.0)
             assertEquals(pressure.measuredAt, pulse.measuredAt)
             assertEquals(before, runBlocking { dao.exportMeasurements().filter { it.id in beforeIds } })
+            val day = java.time.Instant.ofEpochMilli(pressure.measuredAt)
+                .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                .format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy, EEEE", java.util.Locale("ru", "RU")))
+            visible(day)
+            tap("График")
+            visible("Динамика измерений")
+            assertEquals(inserted, added())
+            tap("Список")
+            visible(day)
             tap("Главная")
             visible("ВАШЕ ЗДОРОВЬЕ")
             visible("128/78 мм рт. ст.")
@@ -355,6 +364,38 @@ class UiNavigationSmokeTest {
                         unit = "мм рт. ст.", measuredAt = now - index * 3_600_000L))
                 }
             }
+            openMore("Аналитика", "Аналитика")
+            val beforeAnalytics = runBlocking { dao.exportMeasurements() }
+            // Slow bounded scrolling through the actual summary, including large fonts.
+            fun reveal(selector: androidx.test.uiautomator.BySelector, description: String, down: Boolean = true) {
+                val top = device.displayHeight * 28 / 100
+                val bottom = device.displayHeight * 75 / 100
+                repeat(24) {
+                    val node = device.findObject(selector)
+                    if (node != null && !node.visibleBounds.isEmpty &&
+                        node.visibleBounds.centerY() in top..bottom) return
+                    assertTrue(device.swipe(device.displayWidth / 2, if (down) bottom else top,
+                        device.displayWidth / 2, if (down) top else bottom, 90))
+                    device.waitForIdle(1_000)
+                }
+                val node = device.findObject(selector)
+                assertNotNull("Analytics element missing: $description", node)
+                assertFalse("Analytics element off screen: $description", requireNotNull(node).visibleBounds.isEmpty)
+            }
+            reveal(By.text("Среднее давление"), "pressure summary")
+            reveal(By.text("Динамика давления"), "pressure chart")
+            reveal(By.text("Сравнение периодов"), "period comparison")
+            tap("Сравнение периодов")
+            reveal(By.textStartsWith("Текущий:"), "actual current interval")
+            reveal(By.textStartsWith("Предыдущий:"), "actual previous interval")
+            // Return to the heading before collapsing the comparison.
+            reveal(By.text("Сравнение периодов"), "period comparison", down = false)
+            tap("Сравнение периодов")
+            reveal(By.text("Подробности измерений"), "measurement details")
+            tap("Подробности измерений")
+            reveal(By.text("Наблюдения"), "observations")
+            assertEquals(beforeAnalytics, runBlocking { dao.exportMeasurements() })
+            tap("Главная")
             openMore("Аналитика", "Аналитика")
             // The report button can sit below the fold on compact screens.
             repeat(10) {
