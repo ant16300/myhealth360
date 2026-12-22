@@ -13,6 +13,51 @@ import java.time.ZonedDateTime
 
 @RunWith(AndroidJUnit4::class)
 class ReminderCompletionTest {
+    @Test fun scheduledPressureReminderActuallyPostsNotification() = runBlocking {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val dao = HealthDatabase.get(context).dao()
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        val alarm = context.getSystemService(android.app.AlarmManager::class.java)
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            instrumentation.uiAutomation.grantRuntimePermission(context.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 31 && !alarm.canScheduleExactAlarms()) {
+            instrumentation.uiAutomation.executeShellCommand("appops set " + context.packageName + " SCHEDULE_EXACT_ALARM allow").use {
+                android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes()
+            }
+        }
+        assertTrue("Exact alarm access required for timed delivery test",
+            android.os.Build.VERSION.SDK_INT < 31 || alarm.canScheduleExactAlarms())
+        val target = ZonedDateTime.now().plusSeconds(75).withSecond(0).withNano(0)
+        val title = "Synthetic pressure delivery " + java.util.UUID.randomUUID()
+        val id = dao.saveReminder(Reminder(title = title, hour = target.hour, minute = target.minute,
+            actionType = ReminderRoute.MEASUREMENT_PRESSURE))
+        try {
+            val reminder = requireNotNull(dao.reminderById(id))
+            ru.health360.app.reminders.ReminderScheduler.scheduleNext(context, reminder)
+            val deadline = target.toInstant().toEpochMilli() + 45_000L
+            var posted: android.service.notification.StatusBarNotification? = null
+            while (System.currentTimeMillis() < deadline) {
+                posted = manager.activeNotifications.firstOrNull {
+                    it.id == id.toInt() && it.notification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString() == title
+                }
+                if (posted != null) break
+                kotlinx.coroutines.delay(500)
+            }
+            val notification = requireNotNull(posted) { "Scheduled pressure notification never appeared" }.notification
+            assertEquals(R.drawable.ic_notification_health, notification.smallIcon.resId)
+            assertEquals(target.toInstant().toEpochMilli(), notification.extras.getLong("occurrence"))
+            assertNotNull(notification.contentIntent)
+            assertTrue(notification.actions.any { it.title.toString() == "Записать" })
+            assertNull(dao.reminderById(id)?.lastHandledStatus)
+        } finally {
+            ru.health360.app.reminders.ReminderScheduler.cancel(context, id)
+            dao.deleteReminder(id)
+        }
+        Unit
+    }
+
     @Test fun onlySuccessfulMatchingMeasurementsCompleteAndSkipIsDistinct() = runBlocking {
         val dao = HealthDatabase.get(InstrumentationRegistry.getInstrumentation().targetContext).dao()
         val snapshot = dao.snapshotBackup()
