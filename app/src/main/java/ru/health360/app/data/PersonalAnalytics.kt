@@ -9,6 +9,17 @@ internal object PersonalAnalytics {
         val span = days * 86_400_000L
         return Windows((now - span + 1)..now, (now - span * 2 + 1)..(now - span))
     }
+    /** Equal completed intervals on either side of an explicitly chosen event.
+     *  A measurement exactly at the event is excluded: its order is unknown.
+     *  A partial or future interval is never presented as a completed comparison.
+     */
+    fun eventWindows(now: Long, eventAt: Long, days: Int): Windows? {
+        require(days in 1..3650)
+        val span = days * 86_400_000L
+        if (eventAt <= span || eventAt > now || now - eventAt < span) return null
+        return Windows((eventAt + 1)..(eventAt + span), (eventAt - span)..(eventAt - 1))
+    }
+
     fun valid(row: Measurement): Boolean {
         if (!row.value1.isFinite() || row.value2?.isFinite() == false || row.unit.isBlank()) return false
         return when (row.type) {
