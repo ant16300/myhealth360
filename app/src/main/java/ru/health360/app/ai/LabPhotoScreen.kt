@@ -314,41 +314,55 @@ fun LabPhotoScreen(dao: HealthDao) {
             var title by remember { mutableStateOf(manualEditing?.title.orEmpty()) }
             var results by remember { mutableStateOf(manualEditing?.note.orEmpty()) }
             var error by remember { mutableStateOf(false) }
-            AlertDialog(
+            // Use the same safe full-screen layout as measurement entry. A small
+            // AlertDialog can lose its action row behind the IME on older phones.
+            androidx.compose.ui.window.Dialog(
                 onDismissRequest = { if (!saving) manualOpen = false },
-                title = { Text(if (manualEditing == null) "Ввести анализ вручную" else "Изменить анализ") },
-                text = {
-                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Введите название, дату и результаты по лабораторному бланку. Фото не требуется.")
-                        OutlinedTextField(title, { title = it.take(1024) }, enabled = !saving,
-                            label = { Text("Название анализа") }, modifier = Modifier.fillMaxWidth()
-                                .semantics { testTagsAsResourceId = true }.testTag("manual-lab-title"))
-                        OutlinedTextField(results, { results = it.take(100_000) }, enabled = !saving,
-                            label = { Text("Дата, показатели, значения, единицы и референсы") },
-                            minLines = 4, modifier = Modifier.fillMaxWidth()
-                                .semantics { testTagsAsResourceId = true }.testTag("manual-lab-results"))
-                        if (error) Text("Не удалось сохранить анализ. Введённые данные не потеряны.", color = MaterialTheme.colorScheme.error)
-                    }
-                },
-                confirmButton = {
-                    TextButton(enabled = !saving && title.isNotBlank() && results.isNotBlank(), onClick = {
-                        if (saving || title.isBlank() || results.isBlank()) return@TextButton
-                        saving = true
-                        error = false
-                        val previous = manualEditing
-                        scope.launch {
-                            try {
-                                DocumentStore.saveManualLab(context, dao, previous, title, results)
-                                manualOpen = false
-                                status = "Анализ сохранён в архив."
-                            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                            catch (_: Exception) { error = true }
-                            finally { saving = false }
+                properties = androidx.compose.ui.window.DialogProperties(
+                    usePlatformDefaultWidth = false, dismissOnClickOutside = false,
+                    decorFitsSystemWindows = false)
+            ) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    val safeInsets = WindowInsets.safeDrawing.union(WindowInsets.ime)
+                        .union(WindowInsets(bottom = 56.dp))
+                    Column(Modifier.fillMaxSize().windowInsetsPadding(safeInsets)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(enabled = !saving, onClick = { manualOpen = false }) { Text("Отмена") }
+                        Text(if (manualEditing == null) "Ввести анализ вручную" else "Изменить анализ",
+                            style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Введите название, дату и результаты по лабораторному бланку. Фото не требуется.")
+                            OutlinedTextField(title, { title = it.take(1024) }, enabled = !saving,
+                                label = { Text("Название анализа") }, modifier = Modifier.fillMaxWidth()
+                                    .semantics { testTagsAsResourceId = true }.testTag("manual-lab-title"))
+                            OutlinedTextField(results, { results = it.take(100_000) }, enabled = !saving,
+                                label = { Text("Дата, показатели, значения, единицы и референсы") },
+                                minLines = 4, maxLines = 8, modifier = Modifier.fillMaxWidth()
+                                    .semantics { testTagsAsResourceId = true }.testTag("manual-lab-results"))
+                            if (error) Text("Не удалось сохранить анализ. Введённые данные не потеряны.",
+                                color = MaterialTheme.colorScheme.error)
                         }
-                    }) { Text("Сохранить") }
-                },
-                dismissButton = { TextButton(enabled = !saving, onClick = { manualOpen = false }) { Text("Отмена") } }
-            )
+                        Button(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            enabled = !saving && title.isNotBlank() && results.isNotBlank(), onClick = {
+                                if (saving || title.isBlank() || results.isBlank()) return@Button
+                                saving = true
+                                error = false
+                                val previous = manualEditing
+                                scope.launch {
+                                    try {
+                                        DocumentStore.saveManualLab(context, dao, previous, title, results)
+                                        manualOpen = false
+                                        status = "Анализ сохранён в архив."
+                                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                                    catch (_: Exception) { error = true }
+                                    finally { saving = false }
+                                }
+                            }) { Text("Сохранить") }
+                    }
+                }
+            }
         }
     }
 
