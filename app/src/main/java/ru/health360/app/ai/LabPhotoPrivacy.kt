@@ -121,7 +121,9 @@ internal object LabPhotoPrivacy {
             if(nearlyBlank)warnings+="Почти нет различимого текста или контраста."
             if(!nearlyBlank && contrast<45)warnings+="Низкий контраст. Проверьте освещение."
             if(n>0 && edges/n<2.0)warnings+="Возможна нерезкость. Проверьте мелкий текст."
-            return Quality(warnings,tooSmall||veryDark||nearlyBlank)
+            val multipleDocuments = !tooSmall && !veryDark && !nearlyBlank && LabDocumentRegions.multiple(gray,w,h)
+            if(multipleDocuments)warnings+="На фото возможно несколько документов. Оставьте только нужный бланк или переснимите фото."
+            return Quality(warnings,tooSmall||veryDark||nearlyBlank||multipleDocuments)
         } finally {if(small!==bitmap)small.recycle()}
     }
 

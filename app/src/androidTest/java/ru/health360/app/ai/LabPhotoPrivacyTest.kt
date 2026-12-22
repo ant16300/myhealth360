@@ -157,6 +157,33 @@ class LabPhotoPrivacyTest {
         }
     }
 
+    @Test fun separatedDocumentRegionsBlockReviewUntilCropped() {
+        val page = Bitmap.createBitmap(1440,1200,Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(page)
+        val paint = Paint().apply { color = Color.rgb(240,240,240) }
+        fun sheet(left: Int, top: Int, width: Int, height: Int) {
+            paint.color = Color.rgb(240,240,240)
+            canvas.drawRect(left.toFloat(),top.toFloat(),(left+width).toFloat(),(top+height).toFloat(),paint)
+            paint.color = Color.rgb(40,40,40)
+            for (y in top+height/6 until top+height*5/6 step 56)
+                canvas.drawRect((left+width/7).toFloat(),y.toFloat(),(left+width*6/7).toFloat(),(y+8).toFloat(),paint)
+        }
+        try {
+            page.eraseColor(Color.rgb(55,55,55))
+            sheet(80,80,540,1000)
+            sheet(760,80,560,1000)
+            val both = LabPhotoPrivacy.assess(page)
+            assertTrue(both.unusable)
+            assertTrue(both.warnings.any { it.contains("несколько документов") })
+            assertTrue(LabPhotoPrivacy.reviewQuality(page).unusable)
+            val cropped = LabPhotoPrivacy.crop(page,.04f,.04f,.45f,.94f)
+            try {
+                assertFalse(LabPhotoPrivacy.assess(cropped).unusable)
+                assertFalse(LabPhotoPrivacy.assess(cropped).warnings.any { it.contains("несколько документов") })
+            } finally { cropped.recycle() }
+        } finally { page.recycle() }
+    }
+
     @Test fun qualityChecksAndMetadataFreeCrop() {
         val ctx=InstrumentationRegistry.getInstrumentation().targetContext
         val source=Bitmap.createBitmap(1200,1600,Bitmap.Config.ARGB_8888)
