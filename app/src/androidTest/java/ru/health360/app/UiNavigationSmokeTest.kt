@@ -129,6 +129,7 @@ class UiNavigationSmokeTest {
         tap("Отмена")
         tap("Не сохранять")
         visible("Добавить измерение")
+        verifyMeasurementSave()
         tap("Лекарства")
         visible("Добавить препарат")
         capture("04-medicines")
@@ -155,6 +156,66 @@ class UiNavigationSmokeTest {
         tap("Главная")
         visible("Главная")
         verifyReportPreviewScroll()
+    }
+
+    // Exercise actual UI entry and persistence, not just cancellation of a draft.
+    private fun verifyMeasurementSave() {
+        val dao = HealthDatabase.get(context).dao()
+        val before = runBlocking { dao.exportMeasurements() }
+        val beforeIds = before.map { it.id }.toSet()
+        fun added() = runBlocking { dao.exportMeasurements().filter { it.id !in beforeIds } }
+        fun field(tag: String, value: String) {
+            fun find() = device.findObject(By.res(tag)) ?: device.findObject(By.res(context.packageName, tag))
+            var node = find()
+            repeat(5) {
+                if (node == null || node!!.visibleBounds.isEmpty) {
+                    val top = visible("Новое измерение").bottom + 20
+                    val bottom = visible("Сохранить").top - 20
+                    assertTrue("No scrollable measurement content", bottom > top + 60)
+                    assertTrue(device.swipe(device.displayWidth / 2, bottom, device.displayWidth / 2, top, 20))
+                    device.waitForIdle(1_000)
+                    node = find()
+                }
+            }
+            val input = requireNotNull(node) { "Measurement field missing: $tag" }
+            assertTrue(input.isEnabled)
+            input.click()
+            input.text = value
+            assertNotNull("Value not entered in $tag",
+                device.wait(Until.findObject(By.clazz("android.widget.EditText").textContains(value)), 5_000))
+            val ime = device.executeShellCommand("dumpsys input_method")
+            if (Regex("\\b(?:mInputShown|mIsInputViewShown)=true\\b").containsMatchIn(ime)) {
+                device.pressBack()
+                device.waitForIdle(2_000)
+            }
+            visible("Новое измерение")
+        }
+        try {
+            tap("Добавить измерение")
+            visible("Новое измерение")
+            field("measurement-upper", "128")
+            field("measurement-lower", "78")
+            field("measurement-pulse", "72")
+            tap("Сохранить")
+            visible("Добавить измерение")
+            val deadline = android.os.SystemClock.elapsedRealtime() + 10_000L
+            var inserted = added()
+            while (inserted.size < 2 && android.os.SystemClock.elapsedRealtime() < deadline) {
+                android.os.SystemClock.sleep(150)
+                inserted = added()
+            }
+            assertEquals("One explicit save must create exactly two records", 2, inserted.size)
+            val pressure = inserted.single { it.type == "Давление" }
+            val pulse = inserted.single { it.type == "Пульс" }
+            assertEquals(128.0, pressure.value1, 0.0)
+            assertEquals(78.0, requireNotNull(pressure.value2), 0.0)
+            assertEquals(72.0, pulse.value1, 0.0)
+            assertEquals(pressure.measuredAt, pulse.measuredAt)
+            assertEquals(before, runBlocking { dao.exportMeasurements().filter { it.id in beforeIds } })
+        } finally {
+            // The test runs on a disposable emulator; remove only its newly created rows.
+            runBlocking { dao.exportMeasurements().filter { it.id !in beforeIds }.forEach { dao.deleteMeasurement(it) } }
+        }
     }
 
     private fun verifyReportPreviewScroll() {

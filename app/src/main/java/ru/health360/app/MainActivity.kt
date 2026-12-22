@@ -1063,7 +1063,7 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
     }
     deleting?.let { row -> ConfirmDelete("Удалить запись «${row.type}»?", { deleting = null }) { onDelete(row); deleting = null } }
 }
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable private fun MeasurementDialog(initial: Measurement?, initialType: String = "Давление", onDismiss: () -> Unit, onSave: suspend (List<Measurement>) -> Unit) {
     var invalid by rememberSaveable { mutableStateOf(false) }
     var type by rememberSaveable { mutableStateOf(initial?.type ?: initialType) }
@@ -1077,6 +1077,8 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
     var discardRequested by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
+    val formFocus = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     var timestamp by rememberSaveable { mutableLongStateOf(initial?.measuredAt ?: System.currentTimeMillis()) }
     fun requestDismiss() {
         if (!saving) {
@@ -1127,17 +1129,17 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
                     val effectiveWidth = maxWidth.value / maxOf(1f, androidx.compose.ui.platform.LocalDensity.current.fontScale)
                     if (effectiveWidth >= 350f) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            MeasurementValueTile(a, { a = it }, "Верхнее давление", unit, !saving, KeyboardType.Number, Modifier.weight(1f), hasNext = true)
-                            MeasurementValueTile(b, { b = it }, "Нижнее давление", unit, !saving, KeyboardType.Number, Modifier.weight(1f), hasNext = initial == null)
+                            MeasurementValueTile(a, { a = it }, "Верхнее давление", unit, !saving, KeyboardType.Number, Modifier.weight(1f), hasNext = true, fieldTag = "measurement-upper")
+                            MeasurementValueTile(b, { b = it }, "Нижнее давление", unit, !saving, KeyboardType.Number, Modifier.weight(1f), hasNext = initial == null, fieldTag = "measurement-lower")
                         }
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            MeasurementValueTile(a, { a = it }, "Верхнее давление", unit, !saving, KeyboardType.Number, Modifier.fillMaxWidth(), hasNext = true)
-                            MeasurementValueTile(b, { b = it }, "Нижнее давление", unit, !saving, KeyboardType.Number, Modifier.fillMaxWidth(), hasNext = initial == null)
+                            MeasurementValueTile(a, { a = it }, "Верхнее давление", unit, !saving, KeyboardType.Number, Modifier.fillMaxWidth(), hasNext = true, fieldTag = "measurement-upper")
+                            MeasurementValueTile(b, { b = it }, "Нижнее давление", unit, !saving, KeyboardType.Number, Modifier.fillMaxWidth(), hasNext = initial == null, fieldTag = "measurement-lower")
                         }
                     }
                 }
-                if (initial == null) MeasurementValueTile(pulse, { pulse = it }, "Пульс, уд/мин (необязательно)", "уд/мин", !saving, KeyboardType.Number, Modifier.fillMaxWidth())
+                if (initial == null) MeasurementValueTile(pulse, { pulse = it }, "Пульс, уд/мин (необязательно)", "уд/мин", !saving, KeyboardType.Number, Modifier.fillMaxWidth(), fieldTag = "measurement-pulse")
             } else {
                 MeasurementValueTile(a, { a = it }, "Значение", unit, !saving,
                     if (type == "Пульс") KeyboardType.Number else KeyboardType.Decimal, Modifier.fillMaxWidth())
@@ -1155,11 +1157,11 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
                         modifier = Modifier.fillMaxWidth(), label = { Text("Примечание (необязательно)") })
                 }
             }
-            if (invalid) Text("Проверьте введённые значения и дату измерения.", color = MaterialTheme.colorScheme.error)
-            if (saveFailed) Text("Не удалось сохранить измерение. Введённые данные остались в форме.", color = MaterialTheme.colorScheme.error)
-            if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
-                Button(modifier = Modifier.fillMaxWidth(), enabled = !saving, onClick = {
+                if (invalid) Text("Проверьте введённые значения и дату измерения.", color = MaterialTheme.colorScheme.error, modifier = Modifier.fillMaxWidth())
+                if (saveFailed) Text("Не удалось сохранить измерение. Введённые данные остались в форме.", color = MaterialTheme.colorScheme.error, modifier = Modifier.fillMaxWidth())
+                if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
+                Button(modifier = Modifier.fillMaxWidth().semantics { testTagsAsResourceId = true }.testTag("measurement-save"), enabled = !saving, onClick = {
         val av = a.replace(',', '.').toDoubleOrNull()
         val bv = if (type == "Давление") b.replace(',', '.').toDoubleOrNull() else null
         val pv = if (type == "Давление" && pulse.isNotBlank()) pulse.replace(',', '.').toDoubleOrNull() else null
@@ -1171,6 +1173,8 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
             saving = true
             invalid = false
             saveFailed = false
+            formFocus.clearFocus()
+            keyboard?.hide()
             scope.launch {
                 try { onSave(records) }
                 catch (e: kotlinx.coroutines.CancellationException) { throw e }
@@ -1195,12 +1199,13 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
     )
 }
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable private fun MeasurementValueTile(value: String, onChange: (String) -> Unit, label: String,
-    unit: String, enabled: Boolean, keyboard: KeyboardType, modifier: Modifier, hasNext: Boolean = false) {
+    unit: String, enabled: Boolean, keyboard: KeyboardType, modifier: Modifier, hasNext: Boolean = false, fieldTag: String = "measurement-value") {
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     Card(modifier, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            OutlinedTextField(value, onChange, enabled = enabled, modifier = Modifier.fillMaxWidth(),
+            OutlinedTextField(value, onChange, enabled = enabled, modifier = Modifier.fillMaxWidth().semantics { testTagsAsResourceId = true }.testTag(fieldTag),
                 textStyle = MaterialTheme.typography.headlineMedium, label = { Text(label) },
                 keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = if (hasNext) androidx.compose.ui.text.input.ImeAction.Next else androidx.compose.ui.text.input.ImeAction.Done),
                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(
