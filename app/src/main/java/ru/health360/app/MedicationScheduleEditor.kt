@@ -11,9 +11,14 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import ru.health360.app.data.*
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 internal fun MedicationScheduleEditor(initial:Medicine?,onDismiss:()->Unit,onSave:(Medicine)->Unit) {
     val existing=remember(initial){MedicationSchedules.decode(initial?.structuredSchedule)}
@@ -33,10 +38,33 @@ internal fun MedicationScheduleEditor(initial:Medicine?,onDismiss:()->Unit,onSav
     fun setDose(index:Int,value:String){doses=ArrayList(doses).apply{set(index,value.take(1024))}}
     val modes=listOf("daily" to "Ежедневно","weekly" to "По дням недели","as_needed" to "По необходимости","individual" to "Индивидуально")+
         if(initial!=null && existing==null)listOf("legacy" to "Прежняя схема") else emptyList()
-    AlertDialog(onDismissRequest=onDismiss,title={Text(if(initial==null)"Новый препарат" else "Изменить препарат")},text={
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            OutlinedTextField(name,{name=it.take(1024)},label={Text("Название")},modifier=Modifier.fillMaxWidth(),singleLine=true)
-            OutlinedTextField(dose,{dose=it.take(1024)},label={Text("Разовая дозировка и единица")},modifier=Modifier.fillMaxWidth())
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    var submitting by remember { mutableStateOf(false) }
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = { if (!submitting) onDismiss() },
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false,
+            dismissOnClickOutside = false, decorFitsSystemWindows = false)
+    ) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            val safeInsets = WindowInsets.safeDrawing.union(WindowInsets.ime).union(WindowInsets(bottom = 56.dp))
+            Column(Modifier.fillMaxSize().windowInsetsPadding(safeInsets)
+                .padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(enabled = !submitting, onClick = onDismiss) { Text("Отмена") }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_nav_pill), null,
+                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (initial == null) "Новый препарат" else "Изменить препарат",
+                        style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f))
+                }
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(name,{name=it.take(1024)},label={Text("Название")},modifier=Modifier.fillMaxWidth()
+                .semantics { testTagsAsResourceId = true }.testTag("medicine-name"),singleLine=true)
+            OutlinedTextField(dose,{dose=it.take(1024)},label={Text("Разовая дозировка и единица")},modifier=Modifier.fillMaxWidth()
+                .semantics { testTagsAsResourceId = true }.testTag("medicine-dose"))
             Text("Режим приёма",style=MaterialTheme.typography.titleSmall)
             modes.forEach{(key,label)->
                 Row(verticalAlignment=Alignment.CenterVertically){
@@ -84,10 +112,14 @@ internal fun MedicationScheduleEditor(initial:Medicine?,onDismiss:()->Unit,onSav
             Text("Для напоминания укажите время и ежедневный или недельный режим. Отметка приёма всегда добровольная.",style=MaterialTheme.typography.bodySmall)
             OutlinedTextField(legacy,{legacy=it.take(4096)},label={Text(if(mode=="legacy")"Прежняя схема приёма" else "Дополнительная схема")},modifier=Modifier.fillMaxWidth())
             OutlinedTextField(instructions,{instructions=it.take(4096)},label={Text("Комментарий")},modifier=Modifier.fillMaxWidth())
-            if(invalid)Text("Проверьте время, повторяющиеся приёмы и выбранные дни.",color=MaterialTheme.colorScheme.error)
-        }
-    },confirmButton={
-        TextButton(enabled=name.isNotBlank(),onClick={
+                }
+                if(invalid) Text("Проверьте время, повторяющиеся приёмы и выбранные дни.",
+                    color=MaterialTheme.colorScheme.error, style=MaterialTheme.typography.bodySmall)
+                Button(enabled = name.isNotBlank() && !submitting,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), onClick = {
+            if (submitting || name.isBlank()) return@Button
+            focus.clearFocus()
+            keyboard?.hide()
             val result=runCatching{
                 val structured=if(mode=="legacy")null else MedicationSchedules.encode(MedicationSchedule(mode,days,
                     if(mode=="as_needed")emptyList() else times.mapIndexed{i,time->
@@ -96,9 +128,14 @@ internal fun MedicationScheduleEditor(initial:Medicine?,onDismiss:()->Unit,onSav
                 Medicine(id=initial?.id?:0L,name=name.trim(),dose=dose.trim(),instructions=instructions.trim(),active=initial?.active?:true,
                     schedule=legacy.trim(),structuredSchedule=structured)
             }
-            result.onSuccess(onSave).onFailure{invalid=true}
-        }){Text("Сохранить")}
-    },dismissButton={TextButton(onClick=onDismiss){Text("Отмена")}})
+            result.onSuccess {
+                submitting = true
+                onSave(it)
+            }.onFailure { invalid = true }
+                }) { Text("Сохранить") }
+            }
+        }
+    }
 }
 
 /** A manual intake is an observed event, not an automatic copy of a planned dose. */

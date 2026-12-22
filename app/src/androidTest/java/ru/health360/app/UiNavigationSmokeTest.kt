@@ -134,6 +134,7 @@ class UiNavigationSmokeTest {
         tap("Лекарства")
         visible("Добавить препарат")
         capture("04-medicines")
+        verifyMedicineEditor()
         openMore("Напоминания","Создать напоминание")
         capture("05-reminders")
         openMore("Аналитика","Аналитика")
@@ -242,6 +243,51 @@ class UiNavigationSmokeTest {
         } finally {
             // The test runs on a disposable emulator; remove only its newly created rows.
             runBlocking { dao.exportMeasurements().filter { it.id !in beforeIds }.forEach { dao.deleteMeasurement(it) } }
+        }
+    }
+
+    private fun verifyMedicineEditor() {
+        val dao = HealthDatabase.get(context).dao()
+        val before = runBlocking { dao.exportMedicines() }
+        val name = "Synthetic medicine " + java.util.UUID.randomUUID().toString().take(8)
+        fun enter(tag: String, value: String) {
+            val node = device.wait(Until.findObject(By.res(tag)), 5_000)
+                ?: device.wait(Until.findObject(By.res(context.packageName, tag)), 5_000)
+                ?: error("Medicine input missing: $tag")
+            node.text = value
+            assertNotNull("Medicine input did not receive text", device.wait(Until.findObject(
+                By.clazz("android.widget.EditText").textContains(value)), 5_000))
+        }
+        try {
+            tap("Добавить препарат")
+            visible("Новый препарат")
+            enter("medicine-name", name)
+            enter("medicine-dose", "5 mg")
+            visible("Отмена")
+            val save = visible("Сохранить")
+            val clearance = (48f * context.resources.displayMetrics.density).toInt()
+            assertTrue("Medicine save overlaps navigation area", save.bottom <= device.displayHeight - clearance)
+            tap("Отмена")
+            visible("Добавить препарат")
+            assertEquals(before, runBlocking { dao.exportMedicines() })
+            tap("Добавить препарат")
+            visible("Новый препарат")
+            enter("medicine-name", name)
+            enter("medicine-dose", "5 mg")
+            tap("Сохранить")
+            visible(name)
+            val added = runBlocking { dao.exportMedicines() }.filter { it.id !in before.map { row -> row.id }.toSet() }
+            assertEquals(1, added.size)
+            assertEquals(name, added.single().name)
+            assertEquals("5 mg", added.single().dose)
+            assertEquals(before, runBlocking { dao.exportMedicines() }.filter { it.id in before.map { row -> row.id }.toSet() })
+        } catch (failure: Throwable) {
+            runCatching { capture("medicine-editor-failure") }
+            runCatching { device.dumpWindowHierarchy(java.io.File(context.cacheDir, "ui-review/medicine-editor-failure.xml")) }
+            throw failure
+        } finally {
+            runBlocking { dao.exportMedicines().filter { it.name == name && it.id !in before.map { row -> row.id }.toSet() }
+                .forEach { dao.deleteMedicine(it) } }
         }
     }
 
