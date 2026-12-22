@@ -60,6 +60,21 @@ object ReminderScheduler {
         // Snoozed deliveries recheck the current enabled DB record before displaying.
     }
 
+    private fun scheduleAlarm(context: Context, at: Long, pending: PendingIntent) {
+        val service = alarm(context)
+        // Android 8–11 allow exact alarms without special access.
+        // On newer versions retain a working fallback when access is denied.
+        if (android.os.Build.VERSION.SDK_INT < 31 || service.canScheduleExactAlarms()) {
+            try {
+                service.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
+                return
+            } catch (_: SecurityException) {
+                // Special access may have been revoked since the check.
+            }
+        }
+        service.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
+    }
+
     fun scheduleNext(context: Context, reminder: Reminder) {
         if (!reminder.enabled) return
         val target = ReminderDates.nextForReminder(ZonedDateTime.now(), reminder) ?: return
@@ -71,7 +86,7 @@ object ReminderScheduler {
         }
         val pending = PendingIntent.getBroadcast(context, reminder.id.toInt(), intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        alarm(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, occurrence, pending)
+        scheduleAlarm(context, occurrence, pending)
     }
 
     internal fun snooze(context: Context, reminder: Reminder, occurrence: Long) {
@@ -80,7 +95,7 @@ object ReminderScheduler {
             .putExtra("hour", reminder.hour).putExtra("minute", reminder.minute)
         val pending = PendingIntent.getBroadcast(context, 0, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        alarm(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + 15 * 60_000L, pending)
+        scheduleAlarm(context, System.currentTimeMillis() + 15 * 60_000L, pending)
         cancelMatchingNotification(context, reminder.id, occurrence)
     }
 
