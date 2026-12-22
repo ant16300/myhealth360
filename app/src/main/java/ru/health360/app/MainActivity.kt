@@ -37,8 +37,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -908,14 +906,66 @@ class MainActivity : ComponentActivity() {
     LaunchedEffect(Unit) { while (true) { now = java.time.ZonedDateTime.now(); kotlinx.coroutines.delay(30_000) } }
     val next = remember(reminders, now) { ru.health360.app.reminders.ReminderDates.upcoming(now, reminders) }
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement=Arrangement.spacedBy(12.dp), contentPadding=PaddingValues(bottom=18.dp)) {
-        item { Card(Modifier.fillMaxWidth(), shape=RoundedCornerShape(26.dp), colors=CardDefaults.cardColors(containerColor=PanelRaised)) {
-            Box(Modifier.background(Brush.linearGradient(listOf(Mint.copy(alpha = 0.18f).compositeOver(PanelRaised), PanelRaised))).padding(20.dp)) { Column {
-                Row(verticalAlignment=Alignment.CenterVertically) { Text("ВАШЕ ЗДОРОВЬЕ",color=Mint,fontSize=10.sp,fontWeight=FontWeight.Bold,letterSpacing=1.sp); Spacer(Modifier.weight(1f)); Icon(Icons.Default.Favorite,null,tint=Mint,modifier=Modifier.size(25.dp)) }
-                Text("Всё важное\nв одном месте",fontSize=27.sp,lineHeight=31.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=15.dp))
-                Text("Показатели, препараты и напоминания — в локальном журнале устройства.",color=Muted,fontSize=12.sp,lineHeight=18.sp,modifier=Modifier.padding(top=7.dp))
-                Row(Modifier.padding(top=15.dp),verticalAlignment=Alignment.CenterVertically) { Icon(Icons.Default.Lock,null,tint=Mint,modifier=Modifier.size(15.dp)); Text("  Данные хранятся в локальной базе приложения",color=Mint,fontSize=11.sp) }
-            } }
-        } }
+        item {
+            Card(onClick = onOpenDiary, modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("ВАШЕ ЗДОРОВЬЕ", color = Mint, style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Icon(Icons.Default.MonitorHeart, null, tint = Mint, modifier = Modifier.size(28.dp))
+                    }
+                    if (pressure != null) {
+                        Text("Последнее измерение давления", color = Muted, style = MaterialTheme.typography.bodyMedium)
+                        Text(measurementValue(pressure), style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold)
+                        Text(dateTime(pressure.measuredAt), color = Muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                    val linkedPulse = pressure?.let { record ->
+                        data.firstOrNull { it.type == "Пульс" && it.measuredAt == record.measuredAt }
+                    }
+                    val shownPulse = linkedPulse ?: pulse
+                    shownPulse?.let {
+                        if (pressure != null) HorizontalDivider(color = Mint.copy(alpha = .14f))
+                        Text("Пульс ${measurementValue(it)}", style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold)
+                        if (linkedPulse == null) Text(dateTime(it.measuredAt), color = Muted,
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    weight?.let {
+                        Text("Вес ${measurementValue(it)}", style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold)
+                        Text(dateTime(it.measuredAt), color = Muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (pressure == null && pulse == null && weight == null) {
+                        Text("Пока нет измерений", style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold)
+                        Text("Добавьте измерение — здесь появится сводка.", color = Muted,
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (pressure == null && pulse == null && weight == null) "Добавить запись" else "Открыть дневник",
+                            color = Mint, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Icon(Icons.Default.ChevronRight, null, tint = Mint)
+                    }
+                }
+            }
+        }
+        MedicalEvents.upcoming(now.toInstant().toEpochMilli(), reminders)?.let { event ->
+            item {
+                Card(onClick = { onMedicalEvent(event.id) }, modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor=Panel)) {
+                    Row(Modifier.padding(14.dp), verticalAlignment=Alignment.CenterVertically) {
+                        Icon(Icons.Default.Event,null,tint=Mint)
+                        Column(Modifier.weight(1f).padding(start=12.dp)) {
+                            Text("Ближайшее медицинское событие", color=Muted)
+                            Text(event.title,fontWeight=FontWeight.Bold)
+                            Text(MedicalEvents.dateLabel(requireNotNull(event.medicalAt)))
+                        }
+                        Icon(Icons.Default.ChevronRight,"Открыть",tint=Mint)
+                    }
+                }
+            }
+        }
         item {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
@@ -943,14 +993,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Lock, null, tint = Mint, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Данные хранятся в локальной базе приложения", color = Muted,
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            }
+        }
         item { Text("Последние показатели",fontSize=17.sp,fontWeight=FontWeight.Bold) }
         item { PressureHistoryCard(data) }
-        item { if(pressure==null && pulse==null && weight==null) Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(20.dp)) {
-            Column(Modifier.fillMaxWidth().padding(18.dp),horizontalAlignment=Alignment.CenterHorizontally) { Icon(Icons.Default.Favorite,null,tint=Mint,modifier=Modifier.size(34.dp)); Text("Пока нет измерений",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=8.dp)); Text("Добавьте первое значение — здесь появится сводка.",color=Muted,fontSize=12.sp); Button(onClick=onOpenDiary,modifier=Modifier.padding(top=10.dp)){Icon(Icons.Default.Add,null);Spacer(Modifier.width(6.dp));Text("Добавить запись")} }
-        } else Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            pressure?.let { MetricCard("Давление",measurementValue(it),dateTime(it.measuredAt),Icons.Default.Favorite,Modifier.fillMaxWidth()) }
-            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) { pulse?.let { MetricCard("Пульс",measurementValue(it),"Последняя запись",Icons.Default.Favorite,Modifier.weight(1f)) }; weight?.let { MetricCard("Вес",measurementValue(it),"Последняя запись",Icons.Default.FitnessCenter,Modifier.weight(1f)) } }
-        } }
         item { Row(horizontalArrangement=Arrangement.spacedBy(9.dp)) {
             Button(onClick=onOpenDiary,modifier=Modifier.weight(1f),shape=RoundedCornerShape(15.dp)){Icon(Icons.Default.Add,null);Spacer(Modifier.width(6.dp));Text("Записать")}
             OutlinedButton(onClick=onOpenReminders,modifier=Modifier.weight(1f),shape=RoundedCornerShape(15.dp)){Icon(Icons.Default.Notifications,null);Spacer(Modifier.width(6.dp));Text("Напоминания")}
@@ -958,21 +1010,6 @@ class MainActivity : ComponentActivity() {
         item { Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(18.dp)) { Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
             Icon(Icons.Default.Alarm,null,tint=Mint,modifier=Modifier.size(22.dp)); Column(Modifier.weight(1f).padding(start=12.dp)){Text("Ближайшее напоминание",color=Muted,fontSize=11.sp);Text(next?.let { "${it.first.title} · ${it.second.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM HH:mm"))}" } ?: "Пока не настроено",fontWeight=FontWeight.SemiBold,fontSize=13.sp)}; IconButton(onClick=onOpenReminders){Icon(Icons.Default.ChevronRight,"Открыть",tint=Mint)}
         } } }
-        MedicalEvents.upcoming(now.toInstant().toEpochMilli(), reminders)?.let { event ->
-            item {
-                Card(onClick = { onMedicalEvent(event.id) }, modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor=Panel)) {
-                    Row(Modifier.padding(14.dp), verticalAlignment=Alignment.CenterVertically) {
-                        Icon(Icons.Default.Event,null,tint=Mint)
-                        Column(Modifier.weight(1f).padding(start=12.dp)) {
-                            Text("Ближайшее медицинское событие", color=Muted)
-                            Text(event.title,fontWeight=FontWeight.Bold)
-                            Text(MedicalEvents.dateLabel(requireNotNull(event.medicalAt)))
-                        }
-                        Icon(Icons.Default.ChevronRight,"Открыть",tint=Mint)
-                    }
-                }
-            }
-        }
         item { Text("Недавняя история",fontSize=17.sp,fontWeight=FontWeight.Bold) }
         items(data.take(4)) { row -> Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)) { Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically) { Column(Modifier.weight(1f)){Text(row.type,fontWeight=FontWeight.SemiBold,fontSize=13.sp);Text(dateTime(row.measuredAt),color=Muted,fontSize=10.sp)};Text(measurementValue(row),color=Mint,fontWeight=FontWeight.Bold,fontSize=15.sp) } } }
     }
@@ -989,10 +1026,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
-@Composable private fun MetricCard(title:String,value:String,caption:String,icon:androidx.compose.ui.graphics.vector.ImageVector,modifier:Modifier) {
-    Card(modifier,colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(19.dp)){Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(Mint.copy(alpha=.12f)),contentAlignment=Alignment.Center){Icon(icon,null,tint=Mint)};Column(Modifier.weight(1f).padding(start=11.dp)){Text(title,color=Muted,fontSize=11.sp);Text(value,fontSize=if(title=="Давление")22.sp else 17.sp,fontWeight=FontWeight.Bold);Text(caption,color=Muted,fontSize=10.sp)}}}
-}
-
 @Composable private fun PressureHistoryCard(data: List<Measurement>) {
     val rows = data.filter { it.type == "Давление" && it.value2 != null }.take(5)
     Card(Modifier.fillMaxWidth(), colors=CardDefaults.cardColors(containerColor=Panel), shape=RoundedCornerShape(20.dp)) {

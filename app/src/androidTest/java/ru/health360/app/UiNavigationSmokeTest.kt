@@ -224,6 +224,12 @@ class UiNavigationSmokeTest {
             assertEquals(72.0, pulse.value1, 0.0)
             assertEquals(pressure.measuredAt, pulse.measuredAt)
             assertEquals(before, runBlocking { dao.exportMeasurements().filter { it.id in beforeIds } })
+            tap("Главная")
+            visible("ВАШЕ ЗДОРОВЬЕ")
+            visible("128/78 мм рт. ст.")
+            visible("Пульс 72 уд/мин")
+            tap("Дневник")
+            visible("Добавить измерение")
         } finally {
             // The test runs on a disposable emulator; remove only its newly created rows.
             runBlocking { dao.exportMeasurements().filter { it.id !in beforeIds }.forEach { dao.deleteMeasurement(it) } }
