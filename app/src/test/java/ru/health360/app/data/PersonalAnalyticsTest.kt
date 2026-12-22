@@ -14,6 +14,27 @@ class PersonalAnalyticsTest {
         assertEquals(listOf(row), PersonalAnalytics.rows(listOf(row, row.copy(measuredAt = now + 1)), windows.current))
     }
 
+    @Test fun eventComparisonUsesEqualCompletedWindowsAndExcludesEventInstant() {
+        val span = 7 * 86_400_000L
+        val event = now - span
+        val windows = requireNotNull(PersonalAnalytics.eventWindows(now, event, 7))
+        assertEquals(event - span, windows.prior.first)
+        assertEquals(event - 1, windows.prior.last)
+        assertEquals(event + 1, windows.current.first)
+        assertEquals(now, windows.current.last)
+        assertEquals(span, windows.current.last - windows.current.first + 1)
+        assertEquals(span, windows.prior.last - windows.prior.first + 1)
+        val row = Measurement(type = "Пульс", value1 = 80.0, unit = "уд/мин", measuredAt = event)
+        val all = listOf(row.copy(measuredAt = event - span - 1), row.copy(measuredAt = event - span),
+            row.copy(measuredAt = event - 1), row, row.copy(measuredAt = event + 1),
+            row.copy(measuredAt = now), row.copy(measuredAt = now + 1))
+        assertEquals(listOf(event - span, event - 1), PersonalAnalytics.rows(all, windows.prior).map { it.measuredAt })
+        assertEquals(listOf(event + 1, now), PersonalAnalytics.rows(all, windows.current).map { it.measuredAt })
+        assertNull(PersonalAnalytics.eventWindows(now, event + 1, 7))
+        assertNull(PersonalAnalytics.eventWindows(now, now + 1, 7))
+        assertNull(PersonalAnalytics.eventWindows(now, 0, 7))
+    }
+
     @Test fun validPressureMeanPreservesFraction() {
         val row = Measurement(type = "Давление", value1 = 126.0, value2 = 73.0, unit = "мм рт. ст.")
         val result = requireNotNull(PersonalAnalytics.mean(listOf(row, row.copy(value1 = 127.0, value2 = 74.0),
