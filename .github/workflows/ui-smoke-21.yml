@@ -77,15 +77,8 @@ jobs:
           pre-emulator-launch-script: |
             python3 -c 'import os,pathlib,re; p=pathlib.Path(os.environ["ANDROID_AVD_HOME"])/"health-ui-review.avd"/"config.ini"; w,h="${{ matrix.size }}".split("x"); vals={"hw.lcd.width":w,"hw.lcd.height":h,"hw.lcd.density":"${{ matrix.density }}","skin.name":w+"x"+h,"skin.path":"_no_skin"}; s=p.read_text(); s="\n".join(l for l in s.splitlines() if l.split("=",1)[0].strip() not in vals); p.write_text(s+"\n"+"\n".join(k+"="+v for k,v in vals.items())+"\n")'
           script: |
-            adb shell wm size reset
-            adb shell wm density reset
-            adb shell wm size
-            adb shell wm density
-            adb shell wm size | grep -F 'Physical size: ${{ matrix.size }}'
-            adb shell wm density | grep -F 'Physical density: ${{ matrix.density }}'
-            adb shell settings put system font_scale ${{ matrix.font }}
-            if [ '${{ matrix.night }}' != default ]; then adb shell cmd uimode night '${{ matrix.night }}'; adb shell cmd uimode night | tee ui-mode.log; grep -F '${{ matrix.night }}' ui-mode.log; fi
-            if [ '${{ matrix.navigation }}' != default ]; then adb shell cmd overlay enable-exclusive --category --user 0 'com.android.internal.systemui.navbar.${{ matrix.navigation }}'; adb shell cmd overlay list --user 0 | tee nav-overlays.log; grep -F '[x] com.android.internal.systemui.navbar.${{ matrix.navigation }}' nav-overlays.log; fi
+            bash ci/prepare-ui-emulator.sh '${{ matrix.api }}' '${{ matrix.size }}' '${{ matrix.density }}' '${{ matrix.font }}' '${{ matrix.night }}' '${{ matrix.navigation }}' > ui-preflight.log 2>&1 || { cat ui-preflight.log; exit 1; }
+            cat ui-preflight.log
             adb install --no-incremental app/build/outputs/apk/debug/app-debug.apk
             adb install -t --no-incremental app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             adb shell am instrument -w -e class ru.health360.app.UiNavigationSmokeTest ru.health360.app.test/androidx.test.runner.AndroidJUnitRunner > ui-test.log
@@ -102,6 +95,11 @@ jobs:
             ui-test.log
             ui-mode.log
             nav-overlays.log
+            ui-preflight.log
+            ui-preflight-before-reboot-window.log
+            ui-preflight-before-reboot.png
+            ui-preflight-final-window.log
+            ui-preflight-final.png
             ui-failure-window.log
             ui-failure-activities.log
             ui-failure-crash.log
