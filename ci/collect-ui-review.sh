@@ -29,7 +29,7 @@ for i in 0 1 2; do
 done
 # Collect the exact failed manual form before another test replaces its window.
 # These files contain only synthetic CI test data.
-for name in manual-lab-failure.png manual-lab-failure.xml manual-lab-failure-window.txt manual-lab-failure-ime.txt analytics-failure.png analytics-failure.xml medicine-editor-failure.png medicine-editor-failure.xml; do
+for name in manual-lab-failure.png manual-lab-failure.xml manual-lab-failure-window.txt manual-lab-failure-ime.txt analytics-failure.png analytics-failure.xml medicine-editor-failure.png medicine-editor-failure.xml backup-verified-top.png backup-verified-counts.png backup-verified-failure.png backup-verified-failure.xml; do
     if ! adb exec-out run-as ru.health360.app cat "cache/ui-review/$name" > "ui-review/$name" 2>/dev/null; then
         rm -f "ui-review/$name"
     elif [ ! -s "ui-review/$name" ] || grep -aq '^cat: ' "ui-review/$name"; then

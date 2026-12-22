@@ -7,7 +7,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,7 +31,7 @@ internal fun BackupScreen(lastVerifiedAt: Long, hasShareableCopy: Boolean, busy:
         Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(Icons.Outlined.Storage, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
+                    Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_nav_backup), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
                     Column(Modifier.weight(1f)) {
                         Text("Последняя проверенная копия", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Text(if (lastVerifiedAt > 0) SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date(lastVerifiedAt))
@@ -38,11 +40,11 @@ internal fun BackupScreen(lastVerifiedAt: Long, hasShareableCopy: Boolean, busy:
                 }
                 if (lastVerifiedAt > 0 && contents != null) {
                     HorizontalDivider()
-                    BackupCountRow("Измерения", contents.measurements)
-                    BackupCountRow("Препараты", contents.medicines)
-                    BackupCountRow("Медицинские документы", contents.documents)
-                    BackupCountRow("Напоминания и события", contents.reminders)
-                    BackupCountRow("Отметки приёма препаратов", contents.intakes)
+                    BackupCountRow("Измерения", contents.measurements, "backup-count-measurements")
+                    BackupCountRow("Препараты", contents.medicines, "backup-count-medicines")
+                    BackupCountRow("Медицинские документы", contents.documents, "backup-count-documents")
+                    BackupCountRow("Напоминания и события", contents.reminders, "backup-count-reminders")
+                    BackupCountRow("Отметки приёма препаратов", contents.intakes, "backup-count-intakes")
                 } else if (lastVerifiedAt > 0) {
                     Text("Состав этой копии неизвестен. Будет показан после создания новой проверенной копии.",
                         style = MaterialTheme.typography.bodySmall)
@@ -71,10 +73,12 @@ internal fun BackupScreen(lastVerifiedAt: Long, hasShareableCopy: Boolean, busy:
     }
 }
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
-private fun BackupCountRow(label: String, count: Int) {
+private fun BackupCountRow(label: String, count: Int, tag: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(count.toString(), fontWeight = FontWeight.SemiBold)
+        Text(count.toString(), fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.semantics { testTagsAsResourceId = true }.testTag(tag))
     }
 }

@@ -146,6 +146,7 @@ class UiNavigationSmokeTest {
         verifyManualLabEntry()
         openMore("Резервное копирование","Создать резервную копию")
         capture("09-backup")
+        verifyVerifiedBackupSummary()
         openMore("Оформление","Как на устройстве")
         tap("Светлая")
         visible("Светлая")
@@ -159,6 +160,88 @@ class UiNavigationSmokeTest {
         tap("Главная")
         visible("Главная")
         verifyReportPreviewScroll()
+    }
+
+    /** Display counts from an actual verified archive, even after the live diary changes.
+     * This exercises the summary after recreation; it does not automate the SAF picker.
+     */
+    private fun verifyVerifiedBackupSummary() {
+        check(device.executeShellCommand("getprop ro.kernel.qemu").trim() == "1")
+        val dao = HealthDatabase.get(context).dao()
+        val prefs = context.getSharedPreferences("verified_backup", android.content.Context.MODE_PRIVATE)
+        val oldAt = prefs.getLong("last_verified_at", 0L)
+        val oldUri = prefs.getString("last_uri", null)
+        val oldContents = prefs.getString("last_verified_contents", null)
+        val hadAt = prefs.contains("last_verified_at")
+        val directory = java.io.File(context.filesDir, "restored_archive").apply { mkdirs() }
+        val file = java.io.File(directory, java.util.UUID.randomUUID().toString() + ".mzbackup")
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".archive", file)
+        var fixtureId = 0L
+        fun restartBackup() {
+            context.startActivity(Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+            visible("Главная")
+            openMore("Резервное копирование", "Создать резервную копию")
+        }
+        try {
+            fixtureId = runBlocking {
+                dao.addMeasurement(ru.health360.app.data.Measurement(
+                    type = "Давление", value1 = 128.0, value2 = 78.0,
+                    unit = "мм рт. ст.", measuredAt = System.currentTimeMillis() - 60_000))
+            }
+            val counts = runBlocking {
+                val (payload, documents) = dao.snapshotWithDocuments()
+                ru.health360.app.data.StreamArchive.exportPlain(context, uri, payload, documents)
+            }
+            assertTrue(counts.measurements > 0)
+            assertTrue(file.length() > 0)
+            runBlocking {
+                dao.exportMeasurements().firstOrNull { it.id == fixtureId }?.let { dao.deleteMeasurement(it) }
+            }
+            assertEquals(counts.measurements - 1, runBlocking { dao.exportMeasurements().size })
+            assertTrue(prefs.edit().putLong("last_verified_at", System.currentTimeMillis())
+                .putString("last_uri", uri.toString()).putString("last_verified_contents", counts.encode()).commit())
+            // The filled summary is now based on a real archive, not synthetic preferences alone.
+            context.startActivity(Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+            visible("Главная")
+            tap("Ещё")
+            tap("Резервное копирование")
+            visible("Последняя проверенная копия")
+            capture("backup-verified-top")
+            val expected = listOf("measurements" to counts.measurements, "medicines" to counts.medicines,
+                "documents" to counts.documents, "reminders" to counts.reminders, "intakes" to counts.intakes)
+            for ((key, count) in expected) {
+                val tag = "backup-count-" + key
+                fun find() = device.findObject(By.res(tag)) ?: device.findObject(By.res(context.packageName, tag))
+                var found = find()
+                repeat(12) {
+                    if (found == null || found!!.visibleBounds.isEmpty) {
+                        device.swipe(device.displayWidth / 2, device.displayHeight * 70 / 100,
+                            device.displayWidth / 2, device.displayHeight * 45 / 100, 100)
+                        device.waitForIdle(1_000)
+                        found = find()
+                    }
+                }
+                val node = requireNotNull(found) { "Missing verified backup counter: $key" }
+                assertFalse("Backup counter outside viewport: $key", node.visibleBounds.isEmpty)
+                assertEquals(count.toString(), node.text)
+            }
+            capture("backup-verified-counts")
+        } catch (failure: Throwable) {
+            runCatching { capture("backup-verified-failure") }
+            runCatching { device.dumpWindowHierarchy(java.io.File(context.cacheDir, "ui-review/backup-verified-failure.xml")) }
+            throw failure
+        } finally {
+            runBlocking {
+                dao.exportMeasurements().firstOrNull { it.id == fixtureId }?.let { dao.deleteMeasurement(it) }
+            }
+            val edit = prefs.edit()
+            if (hadAt) edit.putLong("last_verified_at", oldAt) else edit.remove("last_verified_at")
+            edit.putString("last_uri", oldUri).putString("last_verified_contents", oldContents).commit()
+            file.delete()
+        }
+        restartBackup()
     }
 
     private fun visibleMeasurementSave(): Rect {
