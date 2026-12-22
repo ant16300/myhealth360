@@ -1093,7 +1093,13 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
             dismissOnClickOutside = false, decorFitsSystemWindows = false)
     ) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 16.dp, vertical = 8.dp),
+            // Full-screen dialog windows on API 35/36 can report a zero navigation
+            // inset even while the system navigation bar overlays their content.
+            // Reserve at least the standard three-button bar plus a small margin;
+            // union (not addition) avoids double padding with actual bars or IME.
+            val safeFormInsets = WindowInsets.safeDrawing.union(WindowInsets.ime)
+                .union(WindowInsets(bottom = 56.dp))
+            Column(Modifier.fillMaxSize().windowInsetsPadding(safeFormInsets).padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = ::requestDismiss, enabled = !saving,

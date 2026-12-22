@@ -108,6 +108,7 @@ class UiNavigationSmokeTest {
         tap("Добавить измерение")
         visible("Новое измерение")
         capture("03-measurement")
+        visibleMeasurementSave()
         // The first EditText is the read-only measurement-type selector.
         // Target the actual numeric field, not the dropdown's accessibility node.
         val upper=By.clazz("android.widget.EditText").textContains("Верхнее давление")
@@ -158,6 +159,14 @@ class UiNavigationSmokeTest {
         verifyReportPreviewScroll()
     }
 
+    private fun visibleMeasurementSave(): Rect {
+        val bounds = visible("Сохранить")
+        val minClearance = (48f * context.resources.displayMetrics.density).toInt()
+        assertTrue("Save button overlaps the system navigation area: $bounds, display=${device.displayHeight}",
+            bounds.bottom <= device.displayHeight - minClearance)
+        return bounds
+    }
+
     // Exercise actual UI entry and persistence, not just cancellation of a draft.
     private fun verifyMeasurementSave() {
         val dao = HealthDatabase.get(context).dao()
@@ -170,7 +179,7 @@ class UiNavigationSmokeTest {
             repeat(5) {
                 if (node == null || node!!.visibleBounds.isEmpty) {
                     val top = visible("Новое измерение").bottom + 20
-                    val bottom = visible("Сохранить").top - 20
+                    val bottom = visibleMeasurementSave().top - 20
                     assertTrue("No scrollable measurement content", bottom > top + 60)
                     assertTrue(device.swipe(device.displayWidth / 2, bottom, device.displayWidth / 2, top, 20))
                     device.waitForIdle(1_000)
@@ -196,7 +205,9 @@ class UiNavigationSmokeTest {
             field("measurement-upper", "128")
             field("measurement-lower", "78")
             field("measurement-pulse", "72")
-            tap("Сохранить")
+            val saveBounds = visibleMeasurementSave()
+            assertTrue(device.click(saveBounds.centerX(), saveBounds.centerY()))
+            device.waitForIdle(2_000)
             visible("Добавить измерение")
             val deadline = android.os.SystemClock.elapsedRealtime() + 10_000L
             var inserted = added()
