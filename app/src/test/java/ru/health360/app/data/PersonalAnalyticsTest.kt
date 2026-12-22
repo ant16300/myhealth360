@@ -35,6 +35,24 @@ class PersonalAnalyticsTest {
         assertNull(PersonalAnalytics.eventWindows(now, 0, 7))
     }
 
+    @Test fun graphUsesActualElapsedTimeAndDoesNotInventSpacingForEqualTimestamps() {
+        val day = 86_400_000L
+        assertEquals(0f, PersonalAnalytics.timeFraction(now, now, now + 10 * day), 0.00001f)
+        assertEquals(0.1f, PersonalAnalytics.timeFraction(now + day, now, now + 10 * day), 0.00001f)
+        assertEquals(1f, PersonalAnalytics.timeFraction(now + 10 * day, now, now + 10 * day), 0.00001f)
+        assertEquals(0.5f, PersonalAnalytics.timeFraction(now, now, now), 0.00001f)
+    }
+
+    @Test fun chartKeepsLatestValidMeasurementsInActualTimeOrder() {
+        val row = Measurement(type = "Пульс", value1 = 80.0, unit = "уд/мин", measuredAt = now)
+        val all = (0..40).map { row.copy(measuredAt = now + it * 60_000L) }.reversed() +
+            row.copy(value1 = Double.NaN, measuredAt = now + 50 * 60_000L)
+        val chart = PersonalAnalytics.chartRows(all)
+        assertEquals(30, chart.size)
+        assertEquals(now + 11 * 60_000L, chart.first().measuredAt)
+        assertEquals(now + 40 * 60_000L, chart.last().measuredAt)
+    }
+
     @Test fun validPressureMeanPreservesFraction() {
         val row = Measurement(type = "Давление", value1 = 126.0, value2 = 73.0, unit = "мм рт. ст.")
         val result = requireNotNull(PersonalAnalytics.mean(listOf(row, row.copy(value1 = 127.0, value2 = 74.0),
