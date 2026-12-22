@@ -153,8 +153,9 @@ class ReminderReceiver : BroadcastReceiver() {
                         ReminderScheduler.show(context, reminder, occurrence)
                     }
                     null -> {
-                        ReminderScheduler.show(context, reminder, occurrence)
-                        ReminderScheduler.scheduleNext(context, reminder)
+                        // A delivery failure must not stop future recurring reminders.
+                        try { ReminderScheduler.show(context, reminder, occurrence) }
+                        finally { ReminderScheduler.scheduleNext(context, reminder) }
                     }
                 }
             } catch (_: Exception) {
