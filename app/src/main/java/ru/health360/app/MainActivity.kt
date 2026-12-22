@@ -561,7 +561,7 @@ class MainActivity : ComponentActivity() {
                 1 -> MeasurementsScreen(measurements, onAdd = { records -> dao.saveMeasurements(records) }, onDelete = { item -> scope.launch { dao.deleteMeasurement(item) } })
                 2 -> MedicinesScreen(medicines, intakes, onSave = { scope.launch { dao.saveMedicine(it) } }, onDelete = { scope.launch { dao.deleteMedicine(it) } }, onToggle = { scope.launch { dao.saveMedicine(it.copy(active = !it.active)) } }, onTake = { med -> scope.launch { dao.addIntake(MedicationIntake(medicineId = med.id, medicineName = med.name, dose = med.dose)) } })
                 3 -> RemindersScreen(reminders, notificationsEnabled = notificationsEnabled, onRequestNotifications = requestNotifications, onSave = { scope.launch { dao.saveReminder(it) } }, onDelete = { id -> scope.launch { dao.deleteReminder(id); ReminderScheduler.cancel(context, id) } }, onToggle = { scope.launch { dao.saveReminder(it.copy(enabled = !it.enabled)) } })
-                4 -> AnalyticsScreen(measurements, intakes, dao, onPdf = { days -> if (!reportBusy) { reportDays = days; reportFormat = "PDF"; reportOptions = true } }, onCsv = { if (!reportBusy) { reportDays = 0; reportFormat = "CSV"; reportOptions = true } })
+                4 -> AnalyticsScreen(measurements, intakes, reminders, dao, onPdf = { days -> if (!reportBusy) { reportDays = days; reportFormat = "PDF"; reportOptions = true } }, onCsv = { if (!reportBusy) { reportDays = 0; reportFormat = "CSV"; reportOptions = true } })
                 5 -> ArchiveScreen(documents, busy = documentBusy || backupBusy, onAdd = { addDocument.launch(arrayOf("application/pdf", "image/*")) }, onOpen = { doc -> runCatching {
                     val uri = Uri.parse(doc.uri)
                     require(uri.scheme == "content")
@@ -1338,7 +1338,109 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
     }
 }
 
-@Composable private fun AnalyticsScreen(items: List<Measurement>, intakes: List<MedicationIntake>, dao: HealthDao, onPdf: (Int) -> Unit, onCsv: () -> Unit) {
+
+/** A local comparison selected by the user; does not create or alter medical records. */
+@Composable private fun EventComparisonCard(items: List<Measurement>, reminders: List<Reminder>, days: Int) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var selectedId by rememberSaveable { mutableLongStateOf(0L) }
+    var customAt by rememberSaveable { mutableLongStateOf(0L) }
+    var customTitle by rememberSaveable { mutableStateOf("") }
+    var menuOpen by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val now = System.currentTimeMillis()
+    val events = reminders.filter {
+        MedicalEvents.isMedical(it.actionType) && (it.medicalAt ?: Long.MAX_VALUE) <= now
+    }.sortedByDescending { it.medicalAt }
+    val event = events.firstOrNull { it.id == selectedId }
+    val at = if (selectedId != 0L) event?.medicalAt else customAt.takeIf { it > 0L }
+    val name = if (selectedId != 0L) event?.title.orEmpty() else customTitle.trim()
+    Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = Panel),
+        shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.Event, null)
+                Spacer(Modifier.width(6.dp))
+                Text("Сравнение до и после события", modifier = Modifier.weight(1f))
+                Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
+            }
+            if (expanded) {
+                Text("Выберите медицинское событие или укажите дату изменения привычек, питания или лечения.", color = Muted)
+                if (events.isNotEmpty()) {
+                    Box {
+                        OutlinedButton(onClick = { menuOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Выбрать медицинское событие")
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            events.forEach { row ->
+                                DropdownMenuItem(text = {
+                                    Text(row.title + " · " + MedicalEvents.dateLabel(requireNotNull(row.medicalAt)))
+                                }, onClick = { selectedId = row.id; menuOpen = false })
+                            }
+                        }
+                    }
+                }
+                OutlinedButton(onClick = {
+                    val cal = java.util.Calendar.getInstance().apply {
+                        timeInMillis = at ?: System.currentTimeMillis()
+                    }
+                    android.app.DatePickerDialog(context, { _, y, month, day ->
+                        cal.set(y, month, day)
+                        android.app.TimePickerDialog(context, { _, hour, minute ->
+                            cal.set(java.util.Calendar.HOUR_OF_DAY, hour)
+                            cal.set(java.util.Calendar.MINUTE, minute)
+                            cal.set(java.util.Calendar.SECOND, 0)
+                            cal.set(java.util.Calendar.MILLISECOND, 0)
+                            customAt = cal.timeInMillis
+                            selectedId = 0L
+                        }, cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE), true).show()
+                    }, cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH), cal.get(java.util.Calendar.DAY_OF_MONTH))
+                        .apply { datePicker.maxDate = System.currentTimeMillis() }.show()
+                }, modifier = Modifier.fillMaxWidth()) { Text("Указать дату и время") }
+                if (selectedId == 0L && customAt > 0L) {
+                    OutlinedTextField(customTitle, { customTitle = it.take(160) },
+                        label = { Text("Название события") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                }
+                if (at != null) {
+                    Text((name.ifBlank { "Выбранное событие" }) + " · " + dateTime(at), fontWeight = FontWeight.SemiBold)
+                    val windows = PersonalAnalytics.eventWindows(now, at, days)
+                    if (windows == null) {
+                        Text("Для сравнения нужны два завершённых периода одинаковой длительности. После события ещё недостаточно времени.", color = Muted)
+                    } else {
+                        Text("До: " + dateTime(windows.prior.first) + " — " + dateTime(windows.prior.last), color = Muted)
+                        Text("После: " + dateTime(windows.current.first) + " — " + dateTime(windows.current.last), color = Muted)
+                        val before = remember(items, windows) { PersonalAnalytics.rows(items, windows.prior) }
+                        val after = remember(items, windows) { PersonalAnalytics.rows(items, windows.current) }
+                        listOf("Давление", "Пульс", "Вес").forEach { type ->
+                            val old = PersonalAnalytics.mean(before, type)
+                            val recent = PersonalAnalytics.mean(after, type)
+                            fun number(value: Double) = if (type == "Вес") fmt(value) else HealthValueFormat.vital(value)
+                            fun meanLabel(mean: PersonalAnalytics.Mean?, count: Int): String =
+                                if (mean == null) {
+                                    if (count == 0) "Нет записей" else "Несопоставимые единицы"
+                                } else number(mean.first) + (mean.second?.let { "/" + number(it) } ?: "") + " " + mean.unit
+                            fun delta(value: Double): String {
+                                val rendered = number(value)
+                                return if (value > 0 && rendered !in listOf("0", "0,0", "0.0")) "+$rendered" else rendered
+                            }
+                            val beforeCount = before.count { it.type == type }
+                            val afterCount = after.count { it.type == type }
+                            Text(type, fontWeight = FontWeight.SemiBold)
+                            Text("До: " + meanLabel(old, beforeCount) + " · записей: $beforeCount")
+                            Text("После: " + meanLabel(recent, afterCount) + " · записей: $afterCount")
+                            if (PersonalAnalytics.comparable(recent, old) && recent != null && old != null) {
+                                val second = if (recent.second != null && old.second != null) "/" + delta(recent.second - old.second) else ""
+                                Text("Разница средних: " + delta(recent.first - old.first) + second + " " + recent.unit, color = Mint)
+                            } else Text("Недостаточно сопоставимых записей для сравнения.", color = Muted)
+                        }
+                    }
+                } else if (selectedId != 0L) Text("Событие больше недоступно. Выберите другое.", color = Muted)
+                Text("Разница показателей не доказывает влияние события и не является основанием менять лечение.", color = Muted, fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+@Composable private fun AnalyticsScreen(items: List<Measurement>, intakes: List<MedicationIntake>, reminders: List<Reminder>, dao: HealthDao, onPdf: (Int) -> Unit, onCsv: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
     var period by remember { mutableIntStateOf(30) }
     val now = remember(period, items) { System.currentTimeMillis() }
@@ -1351,6 +1453,7 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
         OutlinedButton(onClick = { onPdf(period) }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.PictureAsPdf, null); Spacer(Modifier.width(3.dp)); Text("Отчёт врачу") }
     }
     OutlinedButton(onClick = onCsv, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.TableChart, null); Spacer(Modifier.width(7.dp)); Text("Экспорт измерений в CSV") }
+    EventComparisonCard(items, reminders, period)
     if (filtered.isEmpty()) Text("За выбранный период записей нет.", color = Muted, modifier = Modifier.padding(top = 18.dp))
     Text("Сравнение периодов", fontWeight = FontWeight.SemiBold, fontSize = 17.sp, modifier = Modifier.padding(top = 12.dp))
     Text("Текущий: ${dateTime(windows.current.first)} — ${dateTime(windows.current.last)}", color = Muted, fontSize = 11.sp)
