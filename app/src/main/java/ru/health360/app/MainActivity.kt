@@ -286,7 +286,17 @@ class MainActivity : ComponentActivity() {
     LaunchedEffect(Unit) { StreamArchive.removeAbandonedStaging(context) }
     LaunchedEffect(updateEnabled) { if (updateEnabled) checkRelease(false) }
     val alarmPlan = remember(reminders) { ru.health360.app.reminders.ReminderDates.alarmPlan(reminders) }
-    LaunchedEffect(alarmPlan) { ReminderScheduler.scheduleAll(context, reminders) }
+    fun exactAllowed(): Boolean = android.os.Build.VERSION.SDK_INT < 31 ||
+        (context.getSystemService(android.content.Context.ALARM_SERVICE) as android.app.AlarmManager).canScheduleExactAlarms()
+    var exactReminders by remember { mutableStateOf(exactAllowed()) }
+    LaunchedEffect(alarmPlan, exactReminders) { ReminderScheduler.scheduleAll(context, reminders) }
+    val requestExactReminders: () -> Unit = {
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                android.net.Uri.parse("package:" + context.packageName))) }
+                .onFailure { Toast.makeText(context, "Разрешите точные будильники в настройках Android", Toast.LENGTH_LONG).show() }
+        }
+    }
     val notificationManager = remember(context) { androidx.core.app.NotificationManagerCompat.from(context) }
     var notificationsEnabled by remember { mutableStateOf(ReminderScheduler.notificationsAvailable(context)) }
     val notificationPrefs = remember { context.getSharedPreferences("notification_options", android.content.Context.MODE_PRIVATE) }
@@ -298,6 +308,7 @@ class MainActivity : ComponentActivity() {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                 notificationsEnabled = ReminderScheduler.notificationsAvailable(context)
+                exactReminders = exactAllowed()
             }
         }
         lifecycle.addObserver(observer)
@@ -571,7 +582,7 @@ class MainActivity : ComponentActivity() {
                 0 -> HomeScreen(measurements, medicines.count { it.active }, reminders, onOpenDiary = { tab = 1 }, onOpenMedicines = { tab = 2 }, onOpenReminders = { tab = 3 }, onMedicalEvent = { id -> tab = 3; activeReminderOccurrence = 0L; genericReminderId = id })
                 1 -> MeasurementsScreen(measurements, onAdd = { records -> dao.saveMeasurements(records) }, onDelete = { item -> scope.launch { dao.deleteMeasurement(item) } })
                 2 -> MedicinesScreen(medicines, intakes, onSave = { scope.launch { dao.saveMedicine(it) } }, onDelete = { scope.launch { dao.deleteMedicine(it) } }, onToggle = { scope.launch { dao.saveMedicine(it.copy(active = !it.active)) } }, onTake = { med -> scope.launch { dao.addIntake(MedicationIntake(medicineId = med.id, medicineName = med.name, dose = med.dose)) } })
-                3 -> RemindersScreen(reminders, notificationsEnabled = notificationsEnabled, onRequestNotifications = requestNotifications, onSave = { scope.launch { dao.saveReminder(it) } }, onDelete = { id -> scope.launch { dao.deleteReminder(id); ReminderScheduler.cancel(context, id) } }, onToggle = { scope.launch { dao.saveReminder(it.copy(enabled = !it.enabled)) } })
+                3 -> RemindersScreen(reminders, exactReminders = exactReminders, onRequestExact = requestExactReminders, notificationsEnabled = notificationsEnabled, onRequestNotifications = requestNotifications, onSave = { scope.launch { dao.saveReminder(it) } }, onDelete = { id -> scope.launch { dao.deleteReminder(id); ReminderScheduler.cancel(context, id) } }, onToggle = { scope.launch { dao.saveReminder(it.copy(enabled = !it.enabled)) } })
                 4 -> AnalyticsScreen(measurements, intakes, reminders, dao, onPdf = { days -> if (!reportBusy) { reportDays = days; reportFormat = "PDF"; reportOptions = true } }, onCsv = { if (!reportBusy) { reportDays = 0; reportFormat = "CSV"; reportOptions = true } })
                 5 -> ArchiveScreen(documents, busy = documentBusy || backupBusy, onAdd = { addDocument.launch(arrayOf("application/pdf", "image/*")) }, onOpen = { doc -> runCatching {
                     val uri = Uri.parse(doc.uri)
@@ -1438,7 +1449,7 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
     MedicationScheduleEditor(initial,onDismiss,onSave)
 }
 
-@Composable private fun RemindersScreen(items: List<Reminder>, notificationsEnabled: Boolean, onRequestNotifications: () -> Unit, onSave: (Reminder) -> Unit, onDelete: (Long) -> Unit, onToggle: (Reminder) -> Unit) {
+@Composable private fun RemindersScreen(items: List<Reminder>, exactReminders: Boolean, onRequestExact: () -> Unit, notificationsEnabled: Boolean, onRequestNotifications: () -> Unit, onSave: (Reminder) -> Unit, onDelete: (Long) -> Unit, onToggle: (Reminder) -> Unit) {
     var show by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Reminder?>(null) }
     var deleting by remember { mutableStateOf<Reminder?>(null) }
@@ -1446,6 +1457,10 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
     if (!notificationsEnabled) {
         Text("Уведомления отключены в Android. Напоминания можно создавать и редактировать, но для получения уведомлений разрешите их.", color = Muted, fontSize = 12.sp)
         OutlinedButton(onClick = onRequestNotifications, modifier = Modifier.fillMaxWidth()) { Text("Включить уведомления") }
+    }
+    if (!exactReminders) {
+        Text("Android может задерживать напоминания. Для доставки ближе к выбранному времени разрешите точные будильники.", color = Muted, fontSize = 12.sp)
+        OutlinedButton(onClick = onRequestExact, modifier = Modifier.fillMaxWidth()) { Text("Разрешить точные будильники") }
     }
     Button(onClick = { show = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Создать напоминание") }
     LazyColumn { items(items, key = { it.id }) { r -> Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = Panel)) { Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(r.title, fontWeight = FontWeight.Bold); Text(r.medicalAt?.let { MedicalEvents.dateLabel(it) } ?: String.format(Locale.getDefault(), "%02d:%02d", r.hour, r.minute), color = Mint); Text(r.details, color = Muted, fontSize = 12.sp); r.lastHandledOccurrence?.let { at -> Text((if (r.lastHandledStatus == "completed") "Выполнено: " else "Пропущено: ") + MedicalEvents.dateLabel(at), color = Muted, fontSize = 11.sp) }; Text(if (MedicalEvents.isMedical(r.actionType)) "Медицинское событие" else if (r.monthDay > 0) "Ежемесячно: ${r.monthDay}-го числа" else daysLabel(r.weekdaysMask), color = Muted, fontSize = 11.sp) }; Switch(r.enabled, { onToggle(r) }); IconButton(onClick = { editing = r }) { Icon(Icons.Default.Edit, "Изменить напоминание") }; IconButton(onClick = { deleting = r }) { Icon(Icons.Default.Delete, "Удалить") } } } } }
