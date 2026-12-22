@@ -31,16 +31,23 @@ internal fun LabPhotoReview(bitmap:Bitmap,onApprove:(File)->Unit,onManual:()->Un
     var top by rememberSaveable{mutableFloatStateOf(0f)}
     var right by rememberSaveable{mutableFloatStateOf(1f)}
     var bottom by rememberSaveable{mutableFloatStateOf(1f)}
-    var reviewed by rememberSaveable{mutableStateOf(false)}
+    var reviewed by remember(bitmap,left,top,right,bottom){mutableStateOf(false)}
     var processing by remember{mutableStateOf(false)}
-    var quality by remember{mutableStateOf<LabPhotoPrivacy.Quality?>(null)}
+    var quality by remember(bitmap,left,top,right,bottom){mutableStateOf<LabPhotoPrivacy.Quality?>(null)}
     var error by remember{mutableStateOf(false)}
     LaunchedEffect(bitmap,left,top,right,bottom){
         quality=null
         reviewed=false
-        quality=withContext(Dispatchers.Default){
-            val cropped=LabPhotoPrivacy.crop(bitmap,left,top,right,bottom)
-            try{LabPhotoPrivacy.assess(cropped)}finally{if(cropped!==bitmap)cropped.recycle()}
+        // A failure is not a successful check. Never proceed on a stale crop.
+        val l=left;val t=top;val r=right;val b=bottom
+        try {
+            quality=withContext(Dispatchers.Default){
+                val cropped=LabPhotoPrivacy.crop(bitmap,l,t,r,b)
+                try{LabPhotoPrivacy.reviewQuality(cropped)}finally{if(cropped!==bitmap)cropped.recycle()}
+            }
+        } catch(e:kotlinx.coroutines.CancellationException){throw e}
+        catch(_:Exception){
+            quality=LabPhotoPrivacy.Quality(listOf("Не удалось проверить фото. Выберите другое или введите вручную."),true)
         }
     }
     AlertDialog(onDismissRequest={if(!processing)onCancel()},title={Text("Проверить фото")},text={
@@ -63,8 +70,9 @@ internal fun LabPhotoReview(bitmap:Bitmap,onApprove:(File)->Unit,onManual:()->Un
             Text("Справа");Slider(right,{right=it;reviewed=false},valueRange=maxOf(.1f,left+.1f)..1f,enabled=!processing)
             Text("Снизу");Slider(bottom,{bottom=it;reviewed=false},valueRange=maxOf(.1f,top+.1f)..1f,enabled=!processing)
             TextButton(onClick={left=0f;top=0f;right=1f;bottom=1f;reviewed=false},enabled=!processing){Text("Сбросить обрезку")}
+            if(quality==null)Text("Проверяю выбранную область…",style=MaterialTheme.typography.bodySmall)
             quality?.warnings?.forEach{Text(it,color=MaterialTheme.colorScheme.error)}
-            Text("Приложение не умеет надёжно определять все лица, документы и личные данные. Проверьте изображение сами.",style=MaterialTheme.typography.bodySmall)
+            Text("Автоматическая проверка может пропустить лица, документы, коды и личные данные. Проверьте изображение сами.",style=MaterialTheme.typography.bodySmall)
             Row(verticalAlignment=Alignment.CenterVertically){
                 Checkbox(reviewed,{reviewed=it},enabled=!processing && quality?.unusable==false)
                 Text("Один бланк, текст читаем, лишних данных нет. Даты и результаты сохранены.")

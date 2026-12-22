@@ -34,6 +34,38 @@ internal object LabPhotoPrivacy {
         } catch(e:Throwable){bitmap.recycle();throw e}
     }
 
+    /** Detect presence only, never identity. Null means the local check failed. */
+    fun facePresent(bitmap: Bitmap): Boolean? {
+        return try {
+            val scale = minOf(1f, 1600f / maxOf(bitmap.width, bitmap.height))
+            val width = ((bitmap.width * scale).toInt().coerceAtLeast(2) / 2) * 2
+            val height = (bitmap.height * scale).toInt().coerceAtLeast(2)
+            val rgb = Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565)
+            try {
+                android.graphics.Canvas(rgb).drawBitmap(bitmap, null, android.graphics.Rect(0, 0, width, height),
+                    android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+                val faces = arrayOfNulls<android.media.FaceDetector.Face>(8)
+                android.media.FaceDetector(width, height, faces.size).findFaces(rgb, faces) > 0
+            } finally { rgb.recycle() }
+        } catch (_: Exception) { null }
+    }
+
+    /** A positive finding blocks OCR; an unavailable check requires manual review. */
+    fun reviewQuality(bitmap: Bitmap): Quality {
+        val base = assess(bitmap)
+        if (base.unusable) return base
+        return applyFaceFinding(base, facePresent(bitmap))
+    }
+
+    internal fun applyFaceFinding(base: Quality, finding: Boolean?): Quality {
+        if (base.unusable) return base
+        return when (finding) {
+            true -> Quality(base.warnings + "На фото возможно лицо. Обрежьте лишнее или выберите другое фото.", true)
+            null -> Quality(base.warnings + "Проверка лиц недоступна. Внимательно проверьте фото вручную.", false)
+            false -> base
+        }
+    }
+
     fun crop(source:Bitmap,left:Float,top:Float,right:Float,bottom:Float):Bitmap {
         require(left>=0 && top>=0 && right<=1 && bottom<=1 && right>left && bottom>top)
         val x=(source.width*left).toInt().coerceIn(0,source.width-1)

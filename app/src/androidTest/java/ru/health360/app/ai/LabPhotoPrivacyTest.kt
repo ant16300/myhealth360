@@ -55,6 +55,19 @@ class LabPhotoPrivacyTest {
         assertEquals("", LabPhotoPrivacy.selectOcrText(emptyList()).text)
     }
 
+    @Test fun faceFindingBlocksProcessingAndUnavailableCheckIsExplicit() {
+        val base = LabPhotoPrivacy.Quality(listOf("Synthetic quality warning"), false)
+        val blocked = LabPhotoPrivacy.applyFaceFinding(base, true)
+        assertTrue(blocked.unusable)
+        assertTrue(blocked.warnings.any { it.contains("лицо") })
+        val unavailable = LabPhotoPrivacy.applyFaceFinding(base, null)
+        assertFalse(unavailable.unusable)
+        assertTrue(unavailable.warnings.any { it.contains("недоступна") })
+        assertEquals(base, LabPhotoPrivacy.applyFaceFinding(base, false))
+        val unusable = LabPhotoPrivacy.Quality(listOf("Unusable synthetic image"), true)
+        assertEquals(unusable, LabPhotoPrivacy.applyFaceFinding(unusable, false))
+    }
+
     @Test fun qualityChecksAndMetadataFreeCrop() {
         val ctx=InstrumentationRegistry.getInstrumentation().targetContext
         val source=Bitmap.createBitmap(1200,1600,Bitmap.Config.ARGB_8888)
@@ -67,6 +80,11 @@ class LabPhotoPrivacyTest {
             val canvas=Canvas(source)
             for(i in 1..24)canvas.drawText("TEST 123.4   10 - 140",90f,60f*i,paint)
             assertFalse(LabPhotoPrivacy.assess(source).unusable)
+            assertFalse("Synthetic text-only page should remain usable", LabPhotoPrivacy.reviewQuality(source).unusable)
+            val oddWidth = Bitmap.createBitmap(source, 0, 0, 1199, 1600)
+            try {
+                assertFalse("Odd-width synthetic document should remain usable", LabPhotoPrivacy.reviewQuality(oddWidth).unusable)
+            } finally { oddWidth.recycle() }
             val crop=LabPhotoPrivacy.crop(source,.1f,.1f,.9f,.9f)
             try {
                 assertEquals(960,crop.width)
