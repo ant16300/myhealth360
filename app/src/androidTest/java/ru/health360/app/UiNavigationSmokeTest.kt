@@ -146,6 +146,7 @@ class UiNavigationSmokeTest {
         verifyManualLabEntry()
         openMore("Резервное копирование","Создать резервную копию")
         capture("09-backup")
+        verifyBackupPickerCancellation()
         verifyVerifiedBackupSummary()
         openMore("Оформление","Как на устройстве")
         tap("Светлая")
@@ -160,6 +161,30 @@ class UiNavigationSmokeTest {
         tap("Главная")
         visible("Главная")
         verifyReportPreviewScroll()
+    }
+
+    /** Cancel the real system file picker without changing the last verified copy. */
+    private fun verifyBackupPickerCancellation() {
+        val dao = HealthDatabase.get(context).dao()
+        val prefs = context.getSharedPreferences("verified_backup", android.content.Context.MODE_PRIVATE)
+        val before = prefs.all.toMap()
+        val snapshot = runBlocking { dao.snapshotBackup() }
+        tap("Создать резервную копию")
+        val deadline = android.os.SystemClock.elapsedRealtime() + 15_000L
+        var opened = false
+        do {
+            val foreground = device.currentPackageName.orEmpty()
+            if (foreground == "com.android.documentsui" || foreground == "com.google.android.documentsui") {
+                opened = true
+                break
+            }
+            android.os.SystemClock.sleep(200)
+        } while (android.os.SystemClock.elapsedRealtime() < deadline)
+        assertTrue("System document creation picker did not open", opened)
+        device.pressBack()
+        visible("Создать резервную копию")
+        assertEquals("Cancellation changed verified backup metadata", before, prefs.all.toMap())
+        assertEquals("Cancellation changed the diary", snapshot, runBlocking { dao.snapshotBackup() })
     }
 
     /** Display counts from an actual verified archive, even after the live diary changes.
@@ -370,7 +395,7 @@ class UiNavigationSmokeTest {
             throw failure
         } finally {
             runBlocking { dao.exportMedicines().filter { it.name == name && it.id !in before.map { row -> row.id }.toSet() }
-                .forEach { dao.deleteMedicine(it) } }
+                .forEach { dao.deleteMedicine(it.id) } }
         }
     }
 
