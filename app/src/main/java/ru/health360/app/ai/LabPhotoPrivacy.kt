@@ -54,7 +54,18 @@ internal object LabPhotoPrivacy {
     fun reviewQuality(bitmap: Bitmap): Quality {
         val base = assess(bitmap)
         if (base.unusable) return base
-        return applyFaceFinding(base, facePresent(bitmap))
+        val faces = applyFaceFinding(base, facePresent(bitmap))
+        if (faces.unusable) return faces
+        return applyCodeFinding(faces, LabPhotoCodes.present(bitmap))
+    }
+
+    internal fun applyCodeFinding(base: Quality, finding: Boolean?): Quality {
+        if (base.unusable) return base
+        return when (finding) {
+            true -> Quality(base.warnings + "На фото найден QR-код или штрихкод. Уберите его из выбранной области или переснимите фото.", true)
+            null -> Quality(base.warnings + "Проверка кодов недоступна. Внимательно проверьте фото вручную.", false)
+            false -> base
+        }
     }
 
     internal fun applyFaceFinding(base: Quality, finding: Boolean?): Quality {

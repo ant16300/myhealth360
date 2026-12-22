@@ -68,6 +68,50 @@ class LabPhotoPrivacyTest {
         assertEquals(unusable, LabPhotoPrivacy.applyFaceFinding(unusable, false))
     }
 
+    @Test fun barcodePresenceBlocksProcessingAndDoesNotInventResults() {
+        val base = LabPhotoPrivacy.Quality(emptyList(), false)
+        assertTrue(LabPhotoPrivacy.applyCodeFinding(base, true).unusable)
+        assertEquals(base, LabPhotoPrivacy.applyCodeFinding(base, false))
+        val unknown = LabPhotoPrivacy.applyCodeFinding(base, null)
+        assertFalse(unknown.unusable)
+        assertTrue(unknown.warnings.any { it.contains("недоступна") })
+    }
+
+    @Test fun detectsSyntheticQrDataMatrixAndRotatedLinearCodeLocally() {
+        val page = Bitmap.createBitmap(1200, 1600, Bitmap.Config.ARGB_8888)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; textSize = 42f }
+        try {
+            page.eraseColor(Color.WHITE)
+            val canvas = Canvas(page)
+            for (i in 1..18) canvas.drawText("TEST 123.4   10 - 140", 90f, 60f * i, paint)
+            assertFalse("Text-only page must not be blocked as a code", LabPhotoCodes.present(page) != false)
+            for (format in listOf(com.google.zxing.BarcodeFormat.QR_CODE,
+                com.google.zxing.BarcodeFormat.DATA_MATRIX, com.google.zxing.BarcodeFormat.CODE_128)) {
+                val matrix = com.google.zxing.MultiFormatWriter().encode("SYNTHETIC-12345", format, 280, 280)
+                val code = Bitmap.createBitmap(matrix.width, matrix.height, Bitmap.Config.ARGB_8888)
+                try {
+                    for (y in 0 until matrix.height) for (x in 0 until matrix.width)
+                        code.setPixel(x, y, if (matrix.get(x,y)) Color.BLACK else Color.WHITE)
+                    canvas.drawRect(0f, 1120f, 1200f, 1600f, Paint().apply { color = Color.WHITE })
+                    canvas.save()
+                    canvas.translate(860f, 1160f)
+                    if (format == com.google.zxing.BarcodeFormat.CODE_128) {
+                        canvas.translate(code.height.toFloat(), 0f)
+                        canvas.rotate(90f)
+                    }
+                    canvas.drawBitmap(code, 0f, 0f, null)
+                    canvas.restore()
+                    assertEquals("Synthetic format must be detected: $format", true, LabPhotoCodes.present(page))
+                    val reviewed = LabPhotoPrivacy.reviewQuality(page)
+                    assertTrue("Detected code must block OCR", reviewed.unusable)
+                    val crop = LabPhotoPrivacy.crop(page, 0f, 0f, 1f, .68f)
+                    try { assertEquals(false, LabPhotoCodes.present(crop)) }
+                    finally { crop.recycle() }
+                } finally { code.recycle() }
+            }
+        } finally { page.recycle() }
+    }
+
     @Test fun qualityChecksAndMetadataFreeCrop() {
         val ctx=InstrumentationRegistry.getInstrumentation().targetContext
         val source=Bitmap.createBitmap(1200,1600,Bitmap.Config.ARGB_8888)

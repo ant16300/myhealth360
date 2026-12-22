@@ -41,7 +41,9 @@ internal fun LabPhotoReview(bitmap:Bitmap,onApprove:(File)->Unit,onManual:()->Un
         // A failure is not a successful check. Never proceed on a stale crop.
         val l=left;val t=top;val r=right;val b=bottom
         try {
-            quality=withContext(Dispatchers.Default){
+            // Debounce slider changes and interrupt obsolete CPU work on cancellation.
+            kotlinx.coroutines.delay(250)
+            quality=kotlinx.coroutines.runInterruptible(Dispatchers.Default){
                 val cropped=LabPhotoPrivacy.crop(bitmap,l,t,r,b)
                 try{LabPhotoPrivacy.reviewQuality(cropped)}finally{if(cropped!==bitmap)cropped.recycle()}
             }

@@ -53,6 +53,8 @@ android {
 dependencies {
     testImplementation("junit:junit:4.13.2")
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
+    // Pure Java offline presence check; no camera SDK, cloud model or network dependency.
+    implementation("com.google.zxing:core:3.5.4")
     
     val composeBom = platform("androidx.compose:compose-bom:2025.02.00")
     implementation(composeBom)
