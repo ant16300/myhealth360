@@ -1265,13 +1265,20 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Подтверждение удаления") }, text = { Text(message) }, confirmButton = { TextButton(onClick = onConfirm) { Text("Удалить", color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
 }
 
-@Composable private fun TrendChart(values: List<Double>) {
+@Composable private fun TrendChart(rows: List<Measurement>) {
+    val sorted = remember(rows) { PersonalAnalytics.chartRows(rows) }
+    if (sorted.size < 2) return
+    val values = sorted.map { it.value1 }
     val chartMuted = Muted
     val chartMint = Mint
-    val low = (values.minOrNull() ?: 0.0) - 5.0
-    val high = (values.maxOrNull() ?: 1.0) + 5.0
-    Card(Modifier.fillMaxWidth().height(170.dp), colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
-        Canvas(Modifier.fillMaxSize().padding(16.dp)) {
+    val low = values.min() - 5.0
+    val high = values.max() + 5.0
+    val first = sorted.first().measuredAt
+    val last = sorted.last().measuredAt
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.padding(12.dp)) {
+        Text("Единица измерения: " + sorted.first().unit, color = Muted, fontSize = 11.sp)
+        Canvas(Modifier.fillMaxWidth().height(170.dp).padding(8.dp)) {
             val left = 8f; val right = size.width - 8f; val top = 8f; val bottom = size.height - 8f
             for (i in 0..3) {
                 val y = top + (bottom - top) * i / 3f
@@ -1280,21 +1287,34 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
             val range = (high - low).coerceAtLeast(1.0)
             val path = Path()
             values.forEachIndexed { index, value ->
-                val x = left + (right - left) * index / (values.size - 1).coerceAtLeast(1)
+                val x = left + (right - left) * PersonalAnalytics.timeFraction(sorted[index].measuredAt, first, last)
                 val y = bottom - ((value - low) / range).toFloat() * (bottom - top)
                 if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
                 drawCircle(chartMint, 4f, androidx.compose.ui.geometry.Offset(x, y))
             }
             drawPath(path, chartMint, style = Stroke(width = 3f))
         }
+        ChartTimeCaption(sorted, rows.size)
+        }
     }
+}
+
+@Composable private fun ChartTimeCaption(sorted: List<Measurement>, total: Int) {
+    if (sorted.isEmpty()) return
+    Text("С " + dateTime(sorted.first().measuredAt), color = Muted, fontSize = 11.sp)
+    Text("По " + dateTime(sorted.last().measuredAt), color = Muted, fontSize = 11.sp)
+    val caption = if (sorted.size < total) "Последние " + russianQuantity(R.plurals.measurements, sorted.size) + " из $total"
+        else "На графике: " + russianQuantity(R.plurals.measurements, sorted.size)
+    Text(caption, color = Muted, fontSize = 11.sp)
+    if (sorted.first().measuredAt == sorted.last().measuredAt)
+        Text("Измерения сделаны в одно время; точки могут совпадать.", color = Muted, fontSize = 11.sp)
 }
 
 @Composable private fun PressureTrend(rows: List<Measurement>) {
     val chartMuted = Muted
     val chartMint = Mint
     val chartSky = Sky
-    val sorted = rows.filter { it.value2 != null }.sortedBy { it.measuredAt }
+    val sorted = remember(rows) { PersonalAnalytics.chartRows(rows.filter { it.value2 != null }) }
     if (sorted.size < 2) return
     val high = kotlin.math.ceil((sorted.maxOf { it.value1 } + 5.0) / 10.0) * 10
     val low = kotlin.math.floor((sorted.minOf { it.value2!! } - 5.0) / 10.0) * 10
@@ -1318,7 +1338,7 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
                     fun drawSeries(values: List<Double>, color: Color) {
                         val path = Path()
                         values.forEachIndexed { index, value ->
-                            val x = if (end == start) size.width * index / (values.size - 1) else ((sorted[index].measuredAt - start).toDouble() / (end - start)).toFloat() * size.width
+                            val x = PersonalAnalytics.timeFraction(sorted[index].measuredAt, start, end) * size.width
                             val y = size.height * (1 - (value - low) / (high - low)).toFloat()
                             if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
                             drawCircle(color, 3f, androidx.compose.ui.geometry.Offset(x, y))
@@ -1329,11 +1349,8 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
                     drawSeries(sorted.map { it.value2!! }, chartSky)
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(dateTime(start), color = Muted, fontSize = 10.sp)
-                Text(dateTime(end), color = Muted, fontSize = 10.sp)
-            }
-            Text("За выбранный период: " + russianQuantity(R.plurals.measurements, sorted.size) + ", мм рт. ст.", color = Muted, fontSize = 11.sp)
+            ChartTimeCaption(sorted, rows.size)
+            Text("мм рт. ст.", color = Muted, fontSize = 11.sp)
         }
     }
 }
@@ -1493,13 +1510,13 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
         }
         if (pressure.size >= 2) {
             Text("Динамика давления", color = Mint, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp, bottom = 6.dp))
-            PressureTrend(pressure.takeLast(30))
+            PressureTrend(pressure)
         }
     }
     filtered.groupBy { it.type }.toSortedMap().forEach { (type, list) ->
         val sorted = list.sortedBy { it.measuredAt }; val latest = sorted.last(); val first = sorted.first()
         InfoCard(type, measurementValue(latest), "Записей: ${list.size} · С ${dateTime(first.measuredAt)}")
-        if (list.size >= 2 && type != "Давление" && list.map { it.unit }.distinct().size == 1) { Text("Динамика: ${if (type == "Пульс") HealthValueFormat.vital(first.value1) else fmt(first.value1)} → ${if (type == "Пульс") HealthValueFormat.vital(latest.value1) else fmt(latest.value1)} ${latest.unit}", color = Mint, fontSize = 12.sp) ; TrendChart(sorted.takeLast(30).map { it.value1 }) }
+        if (list.size >= 2 && type != "Давление" && list.map { it.unit }.distinct().size == 1) { Text("Динамика: ${if (type == "Пульс") HealthValueFormat.vital(first.value1) else fmt(first.value1)} → ${if (type == "Пульс") HealthValueFormat.vital(latest.value1) else fmt(latest.value1)} ${latest.unit}", color = Mint, fontSize = 12.sp) ; TrendChart(sorted) }
     }
     val recentPressure = pressure.takeLast(7)
     val insights = buildList {
