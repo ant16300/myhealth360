@@ -101,7 +101,7 @@ grep -F 'OK (1 test)' "$root/russian-text.log"
 
 # Verify lab-photo privacy preflight using only synthetic images.
 adb shell am instrument -w -e class ru.health360.app.ai.LabPhotoPrivacyTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/lab-privacy.log"
-grep -F 'OK (6 tests)' "$root/lab-privacy.log"
+grep -F 'OK (7 tests)' "$root/lab-privacy.log"
 
 # Verify image orientation before OCR, including mirrored camera EXIF variants.
 adb shell am instrument -w -e class ru.health360.app.ai.OcrOrientationTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/ocr-orientation.log"

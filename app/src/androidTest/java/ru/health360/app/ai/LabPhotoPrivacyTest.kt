@@ -19,7 +19,7 @@ class LabPhotoPrivacyTest {
         assertTrue(root.mkdirs())
         try {
             val owned = listOf("reports/report.pdf", "lab-preview/lab-test.jpg",
-                "restore-12345678-1234-1234-1234-123456789abc/data.bin", "backup-candidate-test.tmp")
+                "restore-12345678-1234-1234-1234-123456789abc/data.bin", "backup-candidate-test.tmp", "lab-camera/capture-test.jpg")
             val unrelated = listOf("other-cache/data.bin", "restore-unrelated/data.bin", "backup-candidate-user.pdf")
             for (name in owned + unrelated) {
                 val file = java.io.File(root, name)
@@ -110,6 +110,51 @@ class LabPhotoPrivacyTest {
                 } finally { code.recycle() }
             }
         } finally { page.recycle() }
+    }
+
+    @Test fun cameraCaptureUsesIsolatedProviderAndCleansTemporaryOriginal() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val unrelated = java.io.File.createTempFile("not-camera-", ".tmp", ctx.cacheDir)
+        val pending = LabCameraCapture.create(ctx)
+        val expired = LabCameraCapture.create(ctx)
+        val source = Bitmap.createBitmap(800, 1200, Bitmap.Config.ARGB_8888)
+        try {
+            assertEquals(ctx.packageName + ".labcamera", pending.uri.authority)
+            assertFalse("Empty capture must not reach photo review",
+                runCatching { LabCameraCapture.readUri(ctx, pending.token) }.isSuccess)
+            assertFalse("Provider must not expose other cache files",
+                runCatching { androidx.core.content.FileProvider.getUriForFile(ctx, pending.uri.authority!!, unrelated) }.isSuccess)
+            assertFalse(runCatching { LabCameraCapture.readUri(ctx, "../" + unrelated.name) }.isSuccess)
+            source.eraseColor(Color.WHITE)
+            val canvas = Canvas(source)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; textSize = 36f }
+            for (i in 1..18) canvas.drawText("TEST 123.4", 40f, 60f * i, paint)
+            requireNotNull(ctx.contentResolver.openOutputStream(pending.uri)).use {
+                assertTrue(source.compress(Bitmap.CompressFormat.JPEG, 95, it))
+            }
+            val decoded = LabPhotoPrivacy.decode(ctx, LabCameraCapture.readUri(ctx, pending.token))
+            try { assertFalse(LabPhotoPrivacy.assess(decoded).unusable) }
+            finally { decoded.recycle() }
+            val root = java.io.File(ctx.cacheDir, "lab-camera")
+            val stale = java.io.File(root, expired.token)
+            val active = java.io.File(root, pending.token)
+            val old = System.currentTimeMillis() - 48 * 60 * 60_000L
+            assertTrue(stale.setLastModified(old))
+            assertTrue(active.setLastModified(old))
+            LabCameraCapture.prune(ctx, pending.token)
+            assertFalse(stale.exists())
+            assertTrue(active.exists())
+            LabCameraCapture.release(ctx, pending.token)
+            assertFalse(active.exists())
+            LabCameraCapture.release(ctx, pending.token)
+            assertFalse(runCatching { LabCameraCapture.readUri(ctx, pending.token) }.isSuccess)
+            assertTrue(unrelated.isFile)
+        } finally {
+            source.recycle()
+            runCatching { LabCameraCapture.release(ctx, pending.token) }
+            runCatching { LabCameraCapture.release(ctx, expired.token) }
+            unrelated.delete()
+        }
     }
 
     @Test fun qualityChecksAndMetadataFreeCrop() {

@@ -1,6 +1,11 @@
 package ru.health360.app.ai
 
 import android.graphics.BitmapFactory
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.ColorMatrix
@@ -54,12 +59,19 @@ fun LabPhotoScreen(dao: HealthDao) {
     var reviewedFile by remember { mutableStateOf<File?>(null) }
     var privacyWarning by remember { mutableStateOf(false) }
     var askOwner by remember { mutableStateOf(false) }
+    var pendingCamera by rememberSaveable { mutableStateOf<String?>(null) }
     DisposableEffect(Unit) {
         onDispose {
             reviewedFile?.delete()
         }
     }
-    LaunchedEffect(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { LabPhotoPrivacy.prune(context) } }
+    LaunchedEffect(Unit) {
+        val pending = pendingCamera
+        withContext(Dispatchers.IO) {
+            LabPhotoPrivacy.prune(context)
+            LabCameraCapture.prune(context, pending)
+        }
+    }
     val documents by dao.documents().collectAsStateWithLifecycle(emptyList())
     var manualOpen by remember { mutableStateOf(false) }
     var manualEditing by remember { mutableStateOf<HealthDocument?>(null) }
@@ -136,27 +148,63 @@ fun LabPhotoScreen(dao: HealthDao) {
         }
     }
 
+    // Both acquisition paths use identical orientation, crop, privacy and OCR checks.
+    fun loadPhoto(uri: Uri, rawCapture: String? = null) {
+        owner = null
+        recognizedText = ""
+        parsed = emptyList()
+        saved = false
+        verified = false
+        privacyWarning = false
+        reviewedFile?.delete()
+        reviewedFile = null
+        busy = true
+        // Enter the cleanup block before the first dispatcher switch.
+        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            var decoded: Bitmap? = null
+            try {
+                withContext(Dispatchers.IO) { decoded = LabPhotoPrivacy.decode(context, uri) }
+                reviewBitmap = requireNotNull(decoded)
+                decoded = null // ownership transferred to the preview
+                status = "Проверьте фото перед распознаванием."
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { status = "Не удалось открыть фото. Выберите другое или введите вручную." }
+            finally {
+                decoded?.recycle()
+                rawCapture?.let {
+                    val removed = runCatching { LabCameraCapture.release(context, it) }.isSuccess
+                    if (!removed) status = "Не удалось удалить временный снимок. Очистка будет повторена."
+                }
+                busy = false
+            }
+        }
+    }
+
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            owner = null
-            recognizedText = ""
-            parsed = emptyList()
-            saved = false
-            verified = false
-            privacyWarning = false
-            reviewedFile?.delete()
-            reviewedFile = null
-            busy = true
-            scope.launch {
-                var decoded: Bitmap? = null
-                try {
-                    withContext(Dispatchers.IO) { decoded = LabPhotoPrivacy.decode(context, uri) }
-                    reviewBitmap = requireNotNull(decoded)
-                    decoded = null // ownership transferred to the preview
-                    status = "Проверьте фото перед распознаванием."
-                } catch (e: CancellationException) { throw e }
-                catch (_: Exception) { status = "Не удалось открыть фото. Выберите другое или введите вручную." }
-                finally { decoded?.recycle(); busy = false }
+        if (uri != null) loadPhoto(uri)
+    }
+    val captureContract = remember {
+        object : ActivityResultContracts.TakePicture() {
+            override fun createIntent(context: Context, input: Uri): Intent =
+                super.createIntent(context, input).apply {
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                    clipData = ClipData.newRawUri("Фото анализа", input)
+                }
+        }
+    }
+    val camera = rememberLauncherForActivityResult(captureContract) { success ->
+        val token = pendingCamera
+        pendingCamera = null
+        if (token != null) {
+            if (success) {
+                try { loadPhoto(LabCameraCapture.readUri(context, token), rawCapture = token) }
+                catch (_: Exception) {
+                    runCatching { LabCameraCapture.release(context, token) }
+                    status = "Не удалось получить снимок. Попробуйте ещё раз или выберите фото."
+                }
+            } else {
+                runCatching { LabCameraCapture.release(context, token) }
+                status = "Съёмка отменена. Можно выбрать фото или ввести анализ вручную."
             }
         }
     }
@@ -179,9 +227,23 @@ fun LabPhotoScreen(dao: HealthDao) {
         Text("Распознавание по фото", style = MaterialTheme.typography.titleMedium)
         Text("Один медицинский документ в кадре. Уберите посторонние документы и личные данные. Снимайте при хорошем освещении, без бликов; текст должен быть чётким и полностью видимым.", style = MaterialTheme.typography.bodySmall)
         Text("Распознавание выполняется на устройстве. Русская и английская языковые модели уже входят в приложение. Интернет не нужен.", style = MaterialTheme.typography.bodyMedium)
-        Button(onClick = { picker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth(), enabled = !busy && !saving) {
+        Button(onClick = { picker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth(), enabled = !busy && !saving && pendingCamera == null) {
             Text("Выбрать фото анализа")
         }
+        OutlinedButton(onClick = {
+            try {
+                val capture = LabCameraCapture.create(context)
+                pendingCamera = capture.token
+                camera.launch(capture.uri)
+            } catch (_: Exception) {
+                pendingCamera?.let { runCatching { LabCameraCapture.release(context, it) } }
+                pendingCamera = null
+                status = "Камера недоступна. Выберите готовое фото или введите анализ вручную."
+            }
+        }, modifier = Modifier.fillMaxWidth(), enabled = !busy && !saving && pendingCamera == null) {
+            Text("Сфотографировать анализ")
+        }
+        Text("Для съёмки открывается установленное приложение камеры. Снимок будет проверен перед распознаванием.", style = MaterialTheme.typography.bodySmall)
         if (reviewedFile != null) Text("Проверенная копия фото", style = MaterialTheme.typography.labelMedium)
         if (owner != null) Text("Принадлежность: " + owner, style = MaterialTheme.typography.titleSmall)
         Text(status, style = MaterialTheme.typography.bodyMedium)
