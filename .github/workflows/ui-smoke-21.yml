@@ -85,7 +85,7 @@ jobs:
             cat ui-test.log
             if ! grep -Fq 'OK (3 tests)' ui-test.log; then adb shell dumpsys window > ui-failure-window.log || true; adb shell dumpsys activity activities > ui-failure-activities.log || true; adb logcat -d -b crash > ui-failure-crash.log || true; adb exec-out screencap -p > ui-failure-screen.png || true; fi
             bash ci/collect-ui-review.sh
-            python3 -c 'import glob,struct; expected=tuple(map(int,"${{ matrix.size }}".split("x"))); files=glob.glob("ui-review/[0-9][0-9]-*.png")+["ui-review/"+n+".png" for n in ("report-options","report-ready","report-preview","report-preview-save-picker","report-preview-save-cancelled","report-preview-page2")]; assert len(files)==19; sizes={p:struct.unpack(">II",open(p,"rb").read(24)[16:24]) for p in files}; print(sizes); assert all(s==expected for s in sizes.values()), "Screenshot does not match physical display size"'
+            python3 -c 'import glob,struct; expected=tuple(map(int,"${{ matrix.size }}".split("x"))); files=glob.glob("ui-review/[0-9][0-9]-*.png")+["ui-review/"+n+".png" for n in ("report-options","report-ready","report-preview","report-preview-save-picker","report-preview-save-cancelled","report-preview-page2","home-vitals")]; assert len(files)==20; sizes={p:struct.unpack(">II",open(p,"rb").read(24)[16:24]) for p in files}; print(sizes); assert all(s==expected for s in sizes.values()), "Screenshot does not match physical display size"'
             grep -F 'OK (3 tests)' ui-test.log
       - uses: actions/upload-artifact@v4
         if: always()

@@ -4,7 +4,7 @@ set -euo pipefail
 test "${GITHUB_ACTIONS:-}" = true
 test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1
 mkdir -p ui-review
-names=(01-home 02-diary 03-measurement 04-medicines 05-reminders 06-analytics 07-archive 08-lab 09-backup 10-light-appearance 11-dark-appearance 12-about 13-medication-event report-options report-ready report-preview report-preview-save-picker report-preview-save-cancelled report-preview-page2)
+names=(01-home 02-diary 03-measurement 04-medicines 05-reminders 06-analytics 07-archive 08-lab 09-backup 10-light-appearance 11-dark-appearance 12-about 13-medication-event report-options report-ready report-preview report-preview-save-picker report-preview-save-cancelled report-preview-page2 home-vitals)
 missing=0
 for name in "${names[@]}"; do
     if adb exec-out run-as ru.health360.app cat "cache/ui-review/$name.png" > "ui-review/$name.png"; then
