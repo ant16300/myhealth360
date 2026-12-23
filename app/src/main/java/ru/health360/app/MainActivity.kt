@@ -180,6 +180,8 @@ class MainActivity : ComponentActivity() {
 @Composable private fun HealthApp(dao: HealthDao, appearance: String, onAppearance: (String) -> Unit,
     reminderRequest: Long, reminderOccurrence: Long, onReminderConsumed: () -> Unit, medicationRequest: Long, onMedicationConsumed: () -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var permissionSection by remember { mutableIntStateOf(-1) }
+    fun navigateTo(destination: Int) { permissionSection = destination; tab = destination }
     var requestedMeasurement by rememberSaveable { mutableStateOf<String?>(null) }
     var genericReminderId by rememberSaveable { mutableLongStateOf(0L) }
     var requestedMeasurementId by rememberSaveable { mutableLongStateOf(0L) }
@@ -187,6 +189,7 @@ class MainActivity : ComponentActivity() {
     var medicationOccurrence by rememberSaveable { mutableLongStateOf(0L) }
     LaunchedEffect(reminderRequest, reminderOccurrence, requestedMeasurement, genericReminderId, medicationOccurrence) {
         if (reminderRequest <= 0L || medicationOccurrence > 0L) return@LaunchedEffect
+        permissionSection = -1
         // Keep a different incoming event pending until the current dialog is closed.
         if (requestedMeasurement != null || genericReminderId > 0L) {
             if ((reminderRequest == requestedMeasurementId || reminderRequest == genericReminderId) &&
@@ -230,6 +233,7 @@ class MainActivity : ComponentActivity() {
     var medicationEventFailed by remember { mutableStateOf(false) }
     LaunchedEffect(medicationRequest, requestedMeasurement, genericReminderId, medicationOccurrence, medicationEventBusy) {
         if (medicationRequest <= 0L || requestedMeasurement != null || genericReminderId > 0L || medicationEventBusy) return@LaunchedEffect
+        permissionSection = -1
         if (medicationOccurrence > 0L) {
             // Repeated taps on the active event are harmless; a different event stays pending.
             if (medicationOccurrence == medicationRequest) onMedicationConsumed()
@@ -381,15 +385,23 @@ class MainActivity : ComponentActivity() {
         MedicationSchedules.decode(medicine.structuredSchedule)?.remind == true
     val hasActiveReminders = reminders.any { it.enabled }
     val hasMedicationReminders = medicines.any { medicineHasReminder(it) }
-    LaunchedEffect(tab, hasActiveReminders, hasMedicationReminders, requestedMeasurement, genericReminderId, medicationOccurrence) {
+    LaunchedEffect(permissionSection, tab, hasActiveReminders, hasMedicationReminders, reminderRequest, medicationRequest, requestedMeasurement, genericReminderId, medicationOccurrence) {
         // Existing reminders receive a single contextual offer, not an onboarding
         // dialog at every launch or a modal over a notification's destination.
-        if (requestedMeasurement == null && genericReminderId == 0L && medicationOccurrence == 0L) {
-            if (tab == 3 && hasActiveReminders) offerReminderPermissions(false)
-            if (tab == 2 && hasMedicationReminders) offerReminderPermissions(true)
+        if (permissionSection == tab && reminderRequest == 0L && medicationRequest == 0L &&
+            requestedMeasurement == null && genericReminderId == 0L && medicationOccurrence == 0L) {
+            if (tab == 3 && hasActiveReminders) { permissionSection = -1; offerReminderPermissions(false) }
+            if (tab == 2 && hasMedicationReminders) { permissionSection = -1; offerReminderPermissions(true) }
         }
     }
-    if (permissionOffer != null) {
+    LaunchedEffect(reminderRequest, medicationRequest, requestedMeasurement, genericReminderId, medicationOccurrence) {
+        if (reminderRequest > 0L || medicationRequest > 0L || requestedMeasurement != null || genericReminderId > 0L || medicationOccurrence > 0L) {
+            permissionSection = -1
+            permissionOffer = null
+        }
+    }
+    if (permissionOffer != null && reminderRequest == 0L && medicationRequest == 0L &&
+        requestedMeasurement == null && genericReminderId == 0L && medicationOccurrence == 0L) {
         val exact = permissionOffer == "exact"
         AlertDialog(onDismissRequest = { permissionOffer = null },
             title = { Text(if (exact) "Точные будильники" else "Разрешение на уведомления") },
@@ -575,7 +587,7 @@ class MainActivity : ComponentActivity() {
                 NavigationBarItem(
                     selected = tab == 0,
                     modifier = Modifier.weight(if (compactNavigation) 1.05f else 1f),
-                    onClick = { tab = 0; moreMenuExpanded = false },
+                    onClick = { navigateTo(0); moreMenuExpanded = false },
                     icon = { Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_nav_home), contentDescription = "Главная") },
                     label = { Text("Главная", maxLines = 2, softWrap = true, fontSize = 11.sp, letterSpacing = 0.sp) },
                     colors = NavigationBarItemDefaults.colors(selectedIconColor = Mint, selectedTextColor = Mint,
@@ -584,7 +596,7 @@ class MainActivity : ComponentActivity() {
                 NavigationBarItem(
                     selected = tab == 1,
                     modifier = Modifier.weight(if (compactNavigation) 1.20f else 1f),
-                    onClick = { tab = 1; moreMenuExpanded = false },
+                    onClick = { navigateTo(1); moreMenuExpanded = false },
                     icon = { Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_diary_heart_pulse), contentDescription = "Дневник") },
                     label = { Text("Дневник", maxLines = 2, softWrap = true, fontSize = 11.sp, letterSpacing = 0.sp) },
                     colors = NavigationBarItemDefaults.colors(selectedIconColor = Mint, selectedTextColor = Mint,
@@ -592,7 +604,7 @@ class MainActivity : ComponentActivity() {
                 )
                 NavigationBarItem(
                     selected = tab == 2,
-                    onClick = { tab = 2; moreMenuExpanded = false },
+                    onClick = { navigateTo(2); moreMenuExpanded = false },
                     modifier = Modifier.weight(if (compactNavigation) 1.40f else 1f),
                     icon = { Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_nav_pill), contentDescription = "Лекарства") },
                     // The approved navigation labels stay unchanged. Give the longest
@@ -626,7 +638,7 @@ class MainActivity : ComponentActivity() {
                         text = { Text(label) },
                         leadingIcon = { Icon(androidx.compose.ui.res.painterResource(icon), contentDescription = null, tint = Mint) },
                         trailingIcon = { Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Muted) },
-                        onClick = { tab = destination; moreMenuExpanded = false }
+                        onClick = { navigateTo(destination); moreMenuExpanded = false }
                     )
                 }
             }
@@ -656,7 +668,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             when (tab) {
-                0 -> HomeScreen(measurements, medicines.count { it.active }, reminders, onOpenDiary = { tab = 1 }, onRecord = { if (requestedMeasurement == null) { requestedMeasurementId = 0L; activeReminderOccurrence = 0L; requestedMeasurement = "Давление" } }, onOpenMedicines = { tab = 2 }, onOpenReminders = { tab = 3 }, onMedicalEvent = { id -> tab = 3; activeReminderOccurrence = 0L; genericReminderId = id })
+                0 -> HomeScreen(measurements, medicines.count { it.active }, reminders, onOpenDiary = { navigateTo(1) }, onRecord = { if (requestedMeasurement == null) { requestedMeasurementId = 0L; activeReminderOccurrence = 0L; requestedMeasurement = "Давление" } }, onOpenMedicines = { navigateTo(2) }, onOpenReminders = { navigateTo(3) }, onMedicalEvent = { id -> permissionSection = -1; tab = 3; activeReminderOccurrence = 0L; genericReminderId = id })
                 1 -> MeasurementsScreen(measurements, onAdd = { records -> dao.saveMeasurements(records) }, onDelete = { item -> scope.launch { dao.deleteMeasurement(item) } })
                 2 -> MedicinesScreen(medicines, intakes, notificationsEnabled = medicationNotificationsEnabled, exactReminders = exactReminders, onRequestNotifications = { requestNotificationsFor(true, automatic = false) }, onRequestExact = requestExactReminders, onSave = { medicine -> scope.launch { dao.saveMedicine(medicine); if (medicineHasReminder(medicine)) offerReminderPermissions(true) } }, onDelete = { scope.launch { dao.deleteMedicine(it) } }, onToggle = { medicine -> scope.launch { val changed = medicine.copy(active = !medicine.active); dao.saveMedicine(changed); if (medicineHasReminder(changed)) offerReminderPermissions(true) } }, onTake = { med -> scope.launch { dao.addIntake(MedicationIntake(medicineId = med.id, medicineName = med.name, dose = med.dose)) } })
                 3 -> RemindersScreen(reminders, exactReminders = exactReminders, onRequestExact = requestExactReminders, notificationsEnabled = notificationsEnabled, onRequestNotifications = requestNotifications, onSave = { reminder -> scope.launch { dao.saveReminder(reminder); if (reminder.enabled) offerReminderPermissions(false) } }, onDelete = { id -> scope.launch { dao.deleteReminder(id); ReminderScheduler.cancel(context, id) } }, onToggle = { reminder -> scope.launch { val changed = reminder.copy(enabled = !reminder.enabled); dao.saveReminder(changed); if (changed.enabled) offerReminderPermissions(false) } })

@@ -87,16 +87,7 @@ jobs:
             bash ci/collect-ui-review.sh
             python3 -c 'import glob,struct; expected=tuple(map(int,"${{ matrix.size }}".split("x"))); files=glob.glob("ui-review/[0-9][0-9]-*.png")+["ui-review/"+n+".png" for n in ("report-options","report-ready","report-preview","report-preview-save-picker","report-preview-save-cancelled","report-preview-page2","home-vitals")]; assert len(files)==20; sizes={p:struct.unpack(">II",open(p,"rb").read(24)[16:24]) for p in files}; print(sizes); assert all(s==expected for s in sizes.values()), "Screenshot does not match physical display size"'
             grep -F 'OK (3 tests)' ui-test.log
-            if [ '${{ matrix.api }}' -ge 33 ]; then
-              adb uninstall ru.health360.app.test
-              adb uninstall ru.health360.app
-              adb install --no-incremental app/build/outputs/apk/debug/app-debug.apk
-              adb install -t --no-incremental app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-              adb shell appops set ru.health360.app SCHEDULE_EXACT_ALARM deny
-              adb shell am instrument -w -e class ru.health360.app.ReminderPermissionFlowTest ru.health360.app.test/androidx.test.runner.AndroidJUnitRunner > permission-flow.log
-              cat permission-flow.log
-              grep -F 'OK (1 test)' permission-flow.log
-            fi
+            bash ci/check-reminder-permissions.sh '${{ matrix.api }}'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
