@@ -775,17 +775,33 @@ class UiNavigationSmokeTest {
             }
             assertTrue("PDF viewport too small for scroll test", reset.visibleBounds.height() > 80)
             try {
-                fun secondPageVisible(): Boolean = device.findObject(By.text("Страница 2"))
-                    ?.visibleBounds?.let { !it.isEmpty } == true
+                // A page may be recomposed when its bitmap finishes rendering.
+                // Reacquire accessibility bounds; never count a stale node as visible.
+                fun freshBounds(selector: androidx.test.uiautomator.BySelector): Rect? {
+                    repeat(10) {
+                        try {
+                            val node = device.findObject(selector)
+                            if (node != null) {
+                                val bounds = node.visibleBounds
+                                if (!bounds.isEmpty) return bounds
+                            }
+                        } catch (_: androidx.test.uiautomator.StaleObjectException) {
+                            // Try a fresh node rather than failing on a replaced one.
+                        }
+                        android.os.SystemClock.sleep(150)
+                    }
+                    return null
+                }
+                fun secondPageVisible(): Boolean = freshBounds(By.text("Страница 2")) != null
                 repeat(12) {
                     if (!secondPageVisible()) {
-                        val viewport = requireNotNull(device.findObject(By.res("report-pdf-viewport"))) {
+                        val viewport = requireNotNull(freshBounds(By.res("report-pdf-viewport"))) {
                             "PDF scroll viewport is missing"
-                        }.visibleBounds
+                        }
                         assertTrue("PDF scroll viewport too small", viewport.height() > 80)
                         // Re-read the actual clipped list bounds before every swipe.
                         // A moving page image cannot be used as a permanent touch region.
-                        val page = device.findObject(normal)?.visibleBounds
+                        val page = freshBounds(normal)
                         val touch = Rect(viewport)
                         if (page != null && !page.isEmpty) {
                             val intersection = Rect(viewport)
