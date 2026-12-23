@@ -57,7 +57,13 @@ disable_test_network
 phase() {
     adb shell am instrument -w -e class ru.health360.app.UpgradeFrom20Test -e phase "$1" "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/$1.log"
     if ! grep -F 'OK (1 test)' "$root/$1.log"; then
+        # The emulator contains only synthetic fixtures. Do not copy DB/key contents.
         adb shell run-as "$package" ls -la databases no_backup/diary-db || true
+        adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
+        adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' || true
+        adb shell logcat -d -s UpgradeFrom20Test:E AndroidRuntime:E || true
+        adb shell run-as "$package" cat cache/upgrade-reminder-window.xml || true
+        adb shell dumpsys alarm | grep -F "$package" || true
         exit 1
     fi
 }

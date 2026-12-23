@@ -93,7 +93,7 @@ grep -F 'OK (2 tests)' "$root/reminder-completion.log"
 
 # Verify voluntary medication confirmations are idempotent.
 adb shell am instrument -w -e class ru.health360.app.MedicationConfirmationTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/medication-confirm.log"
-grep -F 'OK (1 test)' "$root/medication-confirm.log"
+grep -F 'OK (2 tests)' "$root/medication-confirm.log"
 
 # Verify quantity resources in several device locales.
 adb shell am instrument -w -e class ru.health360.app.RussianTextTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/russian-text.log"

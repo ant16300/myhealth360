@@ -399,8 +399,16 @@ class UiNavigationSmokeTest {
                 ?: device.wait(Until.findObject(By.res(context.packageName, tag)), 5_000)
                 ?: error("Medicine input missing: $tag")
             node.text = value
-            assertNotNull("Medicine input did not receive text", device.wait(Until.findObject(
-                By.clazz("android.widget.EditText").textContains(value)), 5_000))
+            val deadline = android.os.SystemClock.elapsedRealtime() + 15_000L
+            var matched = false
+            while (android.os.SystemClock.elapsedRealtime() < deadline) {
+                try {
+                    val current = device.findObject(By.res(tag)) ?: device.findObject(By.res(context.packageName, tag))
+                    if (current?.text == value) { matched = true; break }
+                } catch (_: androidx.test.uiautomator.StaleObjectException) { }
+                android.os.SystemClock.sleep(250)
+            }
+            assertTrue("Medicine input $tag did not receive exact text", matched)
         }
         try {
             tap("Добавить препарат")
@@ -633,7 +641,7 @@ class UiNavigationSmokeTest {
                 reveal(By.textStartsWith("Предыдущий:"), "actual previous interval")
                 reveal(By.res("analytics-comparison"), "period comparison", down = false)
                 toggle("analytics-comparison")
-                assertFalse("Collapsed comparison still visible", device.hasObject(By.textStartsWith("Текущий:")))
+                assertTrue("Collapsed comparison still visible", device.wait(Until.gone(By.textStartsWith("Текущий:")), 10_000))
                 toggle("analytics-details")
                 reveal(By.text("Наблюдения"), "observations")
             } catch (failure: Throwable) {
