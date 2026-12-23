@@ -87,9 +87,9 @@ for name in compact multipage empty; do
 done
 adb shell run-as "$package" rm -r cache/synthetic-report-review
 
-# Verify atomic reminder completion and distinct skip status.
+# Verify scheduled notification delivery, original icon, atomic completion and distinct skip status.
 adb shell am instrument -w -e class ru.health360.app.ReminderCompletionTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/reminder-completion.log"
-grep -F 'OK (1 test)' "$root/reminder-completion.log"
+grep -F 'OK (2 tests)' "$root/reminder-completion.log"
 
 # Verify voluntary medication confirmations are idempotent.
 adb shell am instrument -w -e class ru.health360.app.MedicationConfirmationTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$root/medication-confirm.log"
