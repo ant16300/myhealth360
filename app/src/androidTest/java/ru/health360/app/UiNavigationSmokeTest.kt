@@ -675,10 +675,14 @@ class UiNavigationSmokeTest {
                 }
             }
             tap("Отчёт врачу")
+            visible("Период отчёта")
+            capture("report-options")
             tap("Сформировать отчёт")
             visible("Отчёт готов")
+            capture("report-ready")
             tap("Посмотреть отчёт")
             visible("Страница 1")
+            capture("report-preview")
             val normal = By.desc("Страница 1, масштаб 100 %")
             val zoomed = By.desc(java.util.regex.Pattern.compile("Страница 1, масштаб (10[1-9]|1[1-9][0-9]|[23][0-9]{2}|400) %"))
             val image = requireNotNull(device.wait(Until.findObject(normal), 10_000)) {

@@ -774,21 +774,63 @@ class MainActivity : ComponentActivity() {
     if (reportOptions) {
         AlertDialog(onDismissRequest = { reportOptions = false }, title = { Text("Отчёт для врача") },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Период отчёта")
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(7, 14, 30, 90, 365, 0).forEach { days ->
-                        FilterChip(selected = reportDays == days, onClick = { reportDays = days }, label = { Text(if (days == 0) "Всё" else russianQuantity(R.plurals.days, days)) })
+                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Default.CalendarToday, null, tint = Mint)
+                            Text("Период отчёта", style = MaterialTheme.typography.titleMedium)
+                        }
+                        BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            val effectiveWidth = maxWidth.value / maxOf(1f, androidx.compose.ui.platform.LocalDensity.current.fontScale)
+                            val columns = if (effectiveWidth >= 290f) 3 else if (effectiveWidth >= 185f) 2 else 1
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                listOf(7, 14, 30, 90, 365, 0).chunked(columns).forEach { row ->
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        row.forEach { days ->
+                                            FilterChip(selected = reportDays == days,
+                                                onClick = { reportDays = days },
+                                                modifier = Modifier.weight(1f),
+                                                label = {
+                                                    Text(when (days) {
+                                                        90 -> "90 дней"
+                                                        365 -> "365 дней"
+                                                        0 -> "Всё время"
+                                                        else -> russianQuantity(R.plurals.days, days)
+                                                    })
+                                                })
+                                        }
+                                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-                Text("Формат отчёта")
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("PDF", "Excel", "CSV").forEach { format ->
-                        FilterChip(selected = reportFormat == format, onClick = { reportFormat = format }, label = { Text(format) })
+                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Формат отчёта", style = MaterialTheme.typography.titleMedium)
+                        val formats = listOf("PDF" to "Для врача и печати", "Excel" to "Для работы с таблицами", "CSV" to "Для других программ")
+                        formats.forEach { (format, description) ->
+                            val selected = reportFormat == format
+                            OutlinedCard(onClick = { reportFormat = format }, modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.outlinedCardColors(containerColor =
+                                    if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)) {
+                                Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_nav_document), null, tint = Mint)
+                                    Column(Modifier.weight(1f)) {
+                                        Text(format, fontWeight = FontWeight.SemiBold)
+                                        Text(description, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    RadioButton(selected = selected, onClick = null)
+                                }
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(reportIncludeMeds && reportFormat != "CSV", { reportIncludeMeds = it }, enabled = reportFormat != "CSV")
+                            Text("Включить текущий список препаратов", modifier = Modifier.weight(1f))
+                        }
                     }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(reportIncludeMeds && reportFormat != "CSV", { reportIncludeMeds = it }, enabled = reportFormat != "CSV")
-                    Text("Включить текущий список препаратов")
                 }
                 Text("В отчёте будут измерения и заметки за выбранный период. Журнал приёма, фото и документы архива не включаются. Файл не зашифрован — передавайте его только выбранному получателю.", style = MaterialTheme.typography.bodySmall, color = Muted)
             } },
