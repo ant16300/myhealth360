@@ -205,7 +205,9 @@ class UiNavigationSmokeTest {
             visible("Последняя проверенная копия")
             visible("Создать резервную копию")
             assertEquals("Cancellation changed verified backup metadata", before, prefs.all.toMap())
-            assertEquals("Cancellation changed the diary", snapshot, runBlocking { dao.snapshotBackup() })
+            // Export timestamps describe snapshot creation, not persisted diary state.
+            val after = runBlocking { dao.snapshotBackup() }
+            assertEquals("Cancellation changed the diary", snapshot, after.copy(exportedAt = snapshot.exportedAt))
             capture("backup-picker-cancelled")
         } catch (failure: Throwable) {
             runCatching { capture("backup-picker-failure") }
