@@ -12,7 +12,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [main, prep/health-native-project, prep/health-2.0, prep/health-2.0-verified-integration, prep/health-2.0-ai-integration, prep/health-2.0-archive-verified, prep/health-2.0-final-regressions, prep/health-2.0-clean-release, prep/health-2.0-release-clean-signing, prep/health-2.0-healthconnect-notice, prep/health-2.0-publication-docs, prep/health-2.0-offline-gates, prep/health-2.0-archive-cleanup-gate, prep/health-2.0-final-audit-integration, prep/health-2.0-release-integration, prep/health-2.0-document-size-preflight, prep/health-2.0-final-candidate, prep/health-2.0-fresh-db-recovery]
+    branches: [main, prep/health-2.1.0, prep/health-native-project, prep/health-2.0, prep/health-2.0-verified-integration, prep/health-2.0-ai-integration, prep/health-2.0-archive-verified, prep/health-2.0-final-regressions, prep/health-2.0-clean-release, prep/health-2.0-release-clean-signing, prep/health-2.0-healthconnect-notice, prep/health-2.0-publication-docs, prep/health-2.0-offline-gates, prep/health-2.0-archive-cleanup-gate, prep/health-2.0-final-audit-integration, prep/health-2.0-release-integration, prep/health-2.0-document-size-preflight, prep/health-2.0-final-candidate, prep/health-2.0-fresh-db-recovery]
 permissions:
   contents: read
 concurrency:
@@ -30,7 +30,7 @@ jobs:
           java-version: '17'
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-36 ndk;28.1.13356709 cmake;3.22.1'
+          packages: 'platform-tools platforms;android-36'
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-disabled: true
@@ -50,11 +50,13 @@ jobs:
             echo "Payment or donation link found in application sources"
             exit 1
           fi
+      - name: Check system backup exclusion rules
+        run: python3 ci/check-backup-rules.py
       - name: Unit tests
         run: ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest
       - name: Build debug APK for device testing only
         run: ./gradlew --no-daemon assembleDebug
-      - name: Check APK size and separate model distribution
+      - name: Check APK inventory and absence of obsolete language model
         run: python3 ci/check-apk-size.py app/build/outputs/apk/debug/app-debug.apk | tee license-audit/apk-size.txt
       - name: Audit APK contents and requested permissions
         run: |
@@ -75,9 +77,11 @@ jobs:
           fi
           BADGING=$("$AAPT" dump badging app/build/outputs/apk/debug/app-debug.apk)
           echo "$BADGING" | grep "sdkVersion:'26'"
-          EXPECTED_VERSION=$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"(2\.0\.0(-alpha01)?)"[[:space:]]*$/\1/p' app/build.gradle.kts)
+          EXPECTED_VERSION=$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([0-9]+\.[0-9]+\.[0-9]+(-alpha[0-9]+)?)"[[:space:]]*$/\1/p' app/build.gradle.kts)
+          EXPECTED_CODE=$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*([0-9]+)[[:space:]]*$/\1/p' app/build.gradle.kts)
+          test -n "$EXPECTED_CODE"
           test -n "$EXPECTED_VERSION"
-          echo "$BADGING" | grep -F "package: name='ru.health360.app' versionCode='18' versionName='$EXPECTED_VERSION'"
+          echo "$BADGING" | grep -F "package: name='ru.health360.app' versionCode='$EXPECTED_CODE' versionName='$EXPECTED_VERSION'"
           echo "$BADGING" | grep -F "application-label:'Моё здоровье'"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
           "$APKSIGNER" verify --verbose app/build/outputs/apk/debug/app-debug.apk
@@ -100,6 +104,15 @@ jobs:
           name: moe-zdorovie-2.0-internal-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/prep/health-2.1.0'
+        with:
+          name: moe-zdorovie-2.1.0-alpha01-internal-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - name: Android lint for development candidate
+        if: github.ref == 'refs/heads/prep/health-2.1.0'
+        run: ./gradlew --no-daemon :app:lintDebug
       - name: Check whether production signing secrets are configured
         id: release_signing
         if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.produce_release == true
@@ -168,7 +181,7 @@ jobs:
           java-version: '17'
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-36 ndk;28.1.13356709 cmake;3.22.1'
+          packages: 'platform-tools platforms;android-36'
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-disabled: true
@@ -186,6 +199,28 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: bash ci/check-clean-install.sh
+      - name: Verify medication table appears only on first PDF page
+        run: |
+          command -v pdftotext >/dev/null || (sudo apt-get update && sudo apt-get install -y poppler-utils)
+          python3 - <<'PY'
+          import pathlib, subprocess
+          file = pathlib.Path("report-review/multipage.pdf")
+          assert file.is_file(), file
+          text = subprocess.check_output(["pdftotext", "-layout", str(file), "-"]).decode("utf-8")
+          pages = [p for p in text.split("\f") if p.strip()]
+          assert len(pages) > 1, "Expected a multi-page report"
+          assert "Принимаемые препараты" in pages[0]
+          for page in pages[1:]:
+              assert "Принимаемые препараты" not in page
+              assert "Тестовый препарат" not in page
+              assert "Время" in page
+          print("Medication list appears once; measurement headers preserved:", len(pages), "pages")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-report-review
+          path: report-review/
+          if-no-files-found: error
   upgrade:
     if: github.event_name == 'workflow_dispatch' && inputs.legacy_upgrade == true
     runs-on: ubuntu-latest
@@ -202,7 +237,7 @@ jobs:
           java-version: '17'
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-36 ndk;28.1.13356709 cmake;3.22.1'
+          packages: 'platform-tools platforms;android-36'
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-disabled: true
@@ -230,38 +265,3 @@ jobs:
           name: upgrade-diagnostics-${{ matrix.baseline }}
           path: diagnostics/
           if-no-files-found: ignore
-  local-model:
-    if: github.ref == 'refs/heads/prep/health-2.0-ai-integration' || github.ref == 'refs/heads/prep/health-2.0' || github.ref == 'refs/heads/prep/health-2.0-archive-verified' || github.ref == 'refs/heads/prep/health-2.0-final-regressions' || github.ref == 'refs/heads/prep/health-2.0-clean-release' || github.ref == 'refs/heads/prep/health-2.0-release-clean-signing' || github.ref == 'refs/heads/prep/health-2.0-healthconnect-notice' || github.ref == 'refs/heads/prep/health-2.0-publication-docs' || github.ref == 'refs/heads/prep/health-2.0-offline-gates' || github.ref == 'refs/heads/prep/health-2.0-final-audit-integration' || github.ref == 'refs/heads/prep/health-2.0-final-candidate' || github.ref == 'refs/heads/prep/health-2.0-fresh-db-recovery'
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: 'platform-tools platforms;android-36 ndk;28.1.13356709 cmake;3.22.1'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          cache-disabled: true
-      - name: Fetch and verify exact official model weights
-        run: |
-          curl -fL --retry 3 --max-time 900 'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf' -o model.gguf
-          echo '6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e  model.gguf' | sha256sum -c -
-      - name: Compile app and tests
-        run: ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          target: default
-          arch: x86_64
-          ram-size: 6144M
-          disable-animations: true
-          script: bash ci/check-local-model.sh

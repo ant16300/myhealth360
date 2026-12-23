@@ -1,0 +1,197 @@
+name: Verify 2.1.0 production signature (no publication)
+on:
+  workflow_dispatch:
+  push:
+    branches: [prep/health-2.1.0]
+    paths:
+      - 'app/**'
+      - 'ci/**'
+      - 'release-package-2.1.0/**'
+      - 'gradle/**'
+      - '*.gradle*'
+      - 'gradle.properties'
+      - 'gradlew*'
+      - '.github/workflows/**'
+permissions:
+  contents: read
+jobs:
+  signed-verification:
+    if: github.ref == 'refs/heads/prep/health-2.1.0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: true
+      - name: Fetch and authenticate published baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p previous
+          gh release download v2.0.0 --pattern moe-zdorovie-2.0.0.apk --dir previous
+          echo '235d69af6c658286ac1a67eed898b284fcb9e498ebd759d2bcbe6fc01aba9c08  previous/moe-zdorovie-2.0.0.apk' | sha256sum -c
+      - name: Build production-signed verification candidate
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in RELEASE_KEYSTORE_BASE64 RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing signing configuration: $name"
+              exit 1
+            fi
+          done
+          umask 077
+          export RELEASE_KEYSTORE_PATH="$RUNNER_TEMP/verify-21.jks"
+          trap 'rm -f -- "$RELEASE_KEYSTORE_PATH"' EXIT
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RELEASE_KEYSTORE_PATH"
+          keytool -list -keystore "$RELEASE_KEYSTORE_PATH" -storepass:env RELEASE_STORE_PASSWORD -alias "$RELEASE_KEY_ALIAS" >/dev/null
+          ./gradlew --no-daemon :app:assembleRelease
+      - name: Verify identical public certificates and package
+        run: |
+          set -euo pipefail
+          mkdir -p signed-evidence
+          tools_dir="$(dirname "$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)")"
+          candidate=app/build/outputs/apk/release/app-release.apk
+          for pair in "baseline:previous/moe-zdorovie-2.0.0.apk" "candidate:$candidate"; do
+            name="${pair%%:*}"; apk="${pair#*:}"
+            "$tools_dir/apksigner" verify --verbose --print-certs "$apk" > "signed-evidence/$name-signature.txt"
+            python3 - "signed-evidence/$name-signature.txt" "$RUNNER_TEMP/$name-cert" <<'PY'
+          import re, sys, pathlib
+          raw = pathlib.Path(sys.argv[1]).read_text()
+          certs = re.findall(r"^\s*(?:Signer\s+#\d+\s+|V[123](?:\.1)?\s+Signer(?:\s+#\d+)?:\s*)certificate SHA-256 digest:\s*([0-9a-fA-F:]+)\s*$", raw, re.M | re.I)
+          certs = [x.replace(":", "").lower() for x in certs]
+          assert certs and all(len(x) == 64 for x in certs), "No public certificate fingerprint found"
+          pathlib.Path(sys.argv[2]).write_text("\n".join(sorted(set(certs))) + "\n")
+          PY
+            test -s "$RUNNER_TEMP/$name-cert"
+            echo "Public certificate SHA-256: $name"
+            cat "$RUNNER_TEMP/$name-cert"
+            "$tools_dir/aapt" dump badging "$apk" > "signed-evidence/$name-badging.txt"
+          done
+          cmp "$RUNNER_TEMP/baseline-cert" "$RUNNER_TEMP/candidate-cert" || { echo "::error::Production certificates differ"; exit 1; }
+          echo "Production certificate fingerprints match."
+          grep -F "package: name='ru.health360.app' versionCode='18' versionName='2.0.0'" signed-evidence/baseline-badging.txt
+          grep -F "package: name='ru.health360.app' versionCode='19' versionName='2.1.0'" signed-evidence/candidate-badging.txt
+          grep -F "sdkVersion:'26'" signed-evidence/candidate-badging.txt
+          grep -F "application-label:'Моё здоровье'" signed-evidence/candidate-badging.txt
+          "$tools_dir/zipalign" -c -P 16 -v 4 "$candidate" > signed-evidence/zipalign.txt
+          python3 ci/check-apk-size.py "$candidate" | tee signed-evidence/apk-inventory.txt
+          sha256sum "$candidate" > signed-evidence/apk-sha256.txt
+          "$tools_dir/aapt" dump permissions "$candidate" > signed-evidence/permissions.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          import re, zipfile
+          # Explicitly reviewed application and transitive AndroidX permissions.
+          # Any new permission requires a privacy review; do not silently grant it.
+          expected = {
+              "android.permission.INTERNET", "android.permission.POST_NOTIFICATIONS",
+              # Local user-scheduled reminders; optional exact access on API 31+.
+              # ReminderScheduler falls back to inexact alarms if denied; see PRIVACY.md §5.
+              "android.permission.SCHEDULE_EXACT_ALARM",
+              "android.permission.RECEIVE_BOOT_COMPLETED", "android.permission.health.READ_STEPS",
+              "android.permission.health.READ_SLEEP", "android.permission.WAKE_LOCK",
+              "android.permission.ACCESS_NETWORK_STATE", "android.permission.FOREGROUND_SERVICE",
+              "ru.health360.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+          }
+          permissions = Path("signed-evidence/permissions.txt").read_text()
+          actual = set(re.findall(r"^uses-permission(?:-sdk-\d+)?: name='([^']+)'", permissions, re.M))
+          assert actual == expected, f"Permission inventory changed: added={sorted(actual-expected)}, missing={sorted(expected-actual)}"
+          print("Signed APK permission inventory matches the reviewed list.")
+          with zipfile.ZipFile("app/build/outputs/apk/release/app-release.apk") as z:
+              entries = z.namelist()
+              assert len(entries) == len(set(entries))
+              for language in ("rus", "eng"):
+                  assert z.getinfo(f"assets/tessdata/{language}.traineddata").file_size > 0
+              for path in Path("app/src/main/assets/licenses").glob("*.txt"):
+                  assert z.read("assets/licenses/" + path.name) == path.read_bytes()
+              for name in entries:
+                  if name.startswith("classes") and name.endswith(".dex"):
+                      data = z.read(name)
+                      for marker in (b"com/google/android/gms", b"com/google/firebase", b"com/google/android/play/core"):
+                          assert marker not in data, marker
+              Path("signed-evidence/apk-entries.txt").write_text("\n".join(entries))
+          PY
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          disable-animations: true
+          avd-name: health-signed-review
+          pre-emulator-launch-script: |
+            python3 -c 'import os,pathlib; p=pathlib.Path(os.environ["ANDROID_AVD_HOME"])/"health-signed-review.avd"/"config.ini"; vals={"hw.lcd.width":"1080","hw.lcd.height":"1920","hw.lcd.density":"360","skin.name":"1080x1920","skin.path":"_no_skin"}; s=p.read_text(); s="\n".join(l for l in s.splitlines() if l.split("=",1)[0].strip() not in vals); p.write_text(s+"\n"+"\n".join(k+"="+v for k,v in vals.items())+"\n")'
+          script: |
+            adb shell wm size reset
+            adb shell wm density reset
+            adb shell wm size | grep -F 'Physical size: 1080x1920'
+            adb shell wm density | grep -F 'Physical density: 360'
+            bash ci/check-signed-21.sh
+            python3 ci/capture-signed-store.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: signed-verification-evidence-only
+          path: signed-evidence/
+          if-no-files-found: warn
+      - name: Encrypt signed acceptance candidate for private transfer
+        if: success()
+        run: |
+          set -euo pipefail
+          grep -F "package: name='ru.health360.app' versionCode='19' versionName='2.1.0'" signed-evidence/candidate-badging.txt
+          umask 077
+          work="$RUNNER_TEMP/health-acceptance"
+          mkdir -p "$work/01_APK" encrypted-acceptance
+          cp app/build/outputs/apk/release/app-release.apk "$work/01_APK/moe-zdorovie-2.1.0.apk"
+          (cd "$work/01_APK" && sha256sum moe-zdorovie-2.1.0.apk > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+          printf '%s\n' "$GITHUB_SHA" > "$work/01_APK/COMMIT.txt"
+          cp -r signed-evidence "$work/05_checks"
+          test -s store-review/capture.json
+          python3 - <<'PY'
+          import os, hashlib, json
+          from pathlib import Path
+          apk = Path("app/build/outputs/apk/release/app-release.apk")
+          manifest = json.loads(Path("store-review/capture.json").read_text())
+          assert manifest["commit"] == os.environ["GITHUB_SHA"]
+          assert manifest["apk_sha256"] == hashlib.sha256(apk.read_bytes()).hexdigest()
+          images = sorted(p.name for p in Path("store-review").glob("*.png"))
+          assert len(images) == 8 and images == manifest["files"]
+          PY
+          cp -r store-review "$work/02_store_screenshots"
+          cp -r release-package-2.1.0 "$work/03_materials"
+          rm -f "$work/03_materials/acceptance-transport-cert.pem"
+          printf '%s\n' 'Internal acceptance candidate. Not approved for publication.' > "$work/STATUS.txt"
+          (cd "$work" && zip -q -r "$RUNNER_TEMP/health-acceptance.zip" .)
+          # The repository is public. Never upload the unencrypted signed APK.
+          # Only the temporary public transport certificate is stored in the repository.
+          openssl x509 -in release-package-2.1.0/acceptance-transport-cert.pem -noout -checkend 0
+          openssl x509 -in release-package-2.1.0/acceptance-transport-cert.pem -noout -fingerprint -sha256
+          openssl cms -encrypt -binary -aes-256-gcm -in "$RUNNER_TEMP/health-acceptance.zip" -out encrypted-acceptance/acceptance.cms -outform DER release-package-2.1.0/acceptance-transport-cert.pem
+          (cd encrypted-acceptance && sha256sum acceptance.cms > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: encrypted-owner-acceptance-2.1.0
+          path: encrypted-acceptance/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Remove unpublished candidate
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/health-acceptance" "$RUNNER_TEMP/health-acceptance.zip" app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/verify-21.jks"

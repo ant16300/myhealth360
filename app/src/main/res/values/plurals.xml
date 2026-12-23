@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="records">
+        <item quantity="one">%d запись</item>
+        <item quantity="few">%d записи</item>
+        <item quantity="many">%d записей</item>
+        <item quantity="other">%d записи</item>
+    </plurals>
+    <plurals name="measurements">
+        <item quantity="one">%d измерение</item>
+        <item quantity="few">%d измерения</item>
+        <item quantity="many">%d измерений</item>
+        <item quantity="other">%d измерения</item>
+    </plurals>
+    <plurals name="medicines">
+        <item quantity="one">%d препарат</item>
+        <item quantity="few">%d препарата</item>
+        <item quantity="many">%d препаратов</item>
+        <item quantity="other">%d препарата</item>
+    </plurals>
+    <plurals name="reminders">
+        <item quantity="one">%d напоминание</item>
+        <item quantity="few">%d напоминания</item>
+        <item quantity="many">%d напоминаний</item>
+        <item quantity="other">%d напоминания</item>
+    </plurals>
+    <plurals name="documents">
+        <item quantity="one">%d документ</item>
+        <item quantity="few">%d документа</item>
+        <item quantity="many">%d документов</item>
+        <item quantity="other">%d документа</item>
+    </plurals>
+    <plurals name="pages">
+        <item quantity="one">%d страница</item>
+        <item quantity="few">%d страницы</item>
+        <item quantity="many">%d страниц</item>
+        <item quantity="other">%d страницы</item>
+    </plurals>
+    <plurals name="days">
+        <item quantity="one">%d день</item>
+        <item quantity="few">%d дня</item>
+        <item quantity="many">%d дней</item>
+        <item quantity="other">%d дня</item>
+    </plurals>
+    <plurals name="events">
+        <item quantity="one">%d событие</item>
+        <item quantity="few">%d события</item>
+        <item quantity="many">%d событий</item>
+        <item quantity="other">%d события</item>
+    </plurals>
+    <plurals name="intakes">
+        <item quantity="one">%d приём</item>
+        <item quantity="few">%d приёма</item>
+        <item quantity="many">%d приёмов</item>
+        <item quantity="other">%d приёма</item>
+    </plurals>
+    <plurals name="marks">
+        <item quantity="one">%d отметка</item>
+        <item quantity="few">%d отметки</item>
+        <item quantity="many">%d отметок</item>
+        <item quantity="other">%d отметки</item>
+    </plurals>
+    <plurals name="minutes_after">
+        <item quantity="one">%d минуту</item>
+        <item quantity="few">%d минуты</item>
+        <item quantity="many">%d минут</item>
+        <item quantity="other">%d минуты</item>
+    </plurals>
+    <plurals name="last_measurements">
+        <item quantity="one">Последнее %d измерение</item>
+        <item quantity="few">Последние %d измерения</item>
+        <item quantity="many">Последние %d измерений</item>
+        <item quantity="other">Последние %d измерения</item>
+    </plurals>
+</resources>

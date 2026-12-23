@@ -19,18 +19,14 @@ android {
         applicationId = "ru.health360.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "2.0.0"
+        versionCode = 19
+        versionName = "2.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
-    ndkVersion = "28.1.13356709"
+    // The remaining native libraries are supplied by OCR, SQLCipher and AndroidX AARs.
+    // Keep only the approved 64-bit architectures.
     defaultConfig {
-        externalNativeBuild {
-            cmake { abiFilters.addAll(listOf("arm64-v8a", "x86_64")) }
-        }
-    }
-    externalNativeBuild {
-        cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" }
+        ndk { abiFilters.addAll(listOf("arm64-v8a", "x86_64")) }
     }
     buildFeatures { compose = true }
 
@@ -57,6 +53,8 @@ android {
 dependencies {
     testImplementation("junit:junit:4.13.2")
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
+    // Pure Java offline presence check; no camera SDK, cloud model or network dependency.
+    implementation("com.google.zxing:core:3.5.4")
     
     val composeBom = platform("androidx.compose:compose-bom:2025.02.00")
     implementation(composeBom)

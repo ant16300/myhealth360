@@ -78,4 +78,35 @@ class DocumentStoreTest {
             row?.let { dao.deleteDocument(it.id); ArchiveBackup.deleteOwned(ctx, it.uri) }
         }
     }
+
+    @Test fun manualLabCanBeSavedEditedAndBackedUpWithoutPhoto() = runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val dao = HealthDatabase.get(ctx).dao()
+        var id: Long? = null
+        try {
+            val created = DocumentStore.saveManualLab(ctx, dao, null, "Synthetic lab", "Дата: 01.01.2026\nПоказатель: 2,5 ед.")
+            id = created
+            val before = dao.exportDocuments().single { it.id == created }
+            assertEquals(DocumentStore.manualLabMime, before.mimeType)
+            assertTrue(before.note.contains("2,5"))
+            assertTrue(ctx.contentResolver.openInputStream(Uri.parse(before.uri))!!.bufferedReader().use { it.readText() }.contains("2,5"))
+            assertEquals(created, DocumentStore.saveManualLab(ctx, dao, before, "Synthetic lab edited", "Показатель: 3,1 ед."))
+            val after = dao.exportDocuments().single { it.id == created }
+            assertEquals(before.addedAt, after.addedAt)
+            assertNotEquals(before.uri, after.uri)
+            assertTrue(after.note.contains("3,1"))
+            assertTrue(runCatching { ctx.contentResolver.openInputStream(Uri.parse(before.uri))?.close() }.isFailure)
+            val backup = ArchiveBackup.capture(ctx, listOf(after)).single()
+            assertEquals(DocumentStore.manualLabMime, backup.mimeType)
+            assertEquals(after.note, backup.note)
+            assertTrue(runCatching { DocumentStore.saveManualLab(ctx, dao, after, "", "invalid") }.isFailure)
+            assertEquals(after, dao.exportDocuments().single { it.id == created })
+        } finally {
+            id?.let { key -> dao.exportDocuments().firstOrNull { it.id == key }?.let {
+                dao.deleteDocument(it.id)
+                ArchiveBackup.deleteOwned(ctx, it.uri)
+            } }
+        }
+        Unit
+    }
 }

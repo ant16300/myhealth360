@@ -90,4 +90,14 @@ class DiaryAnalyticsTest {
         assertEquals("Позавчера", local.window(q).label)
         assertNull(local.parse("а за 4 недели?", q).calendarOffset)
     }
+    @Test fun vitalSignsRoundOnlyForDisplay() {
+        val records = listOf(
+            Measurement(type = "Давление", value1 = 126.0, value2 = 73.0, unit = "мм рт. ст.", measuredAt = now - 1),
+            Measurement(type = "Давление", value1 = 127.0, value2 = 74.0, unit = "мм рт. ст.", measuredAt = now)
+        )
+        val result = engine.summary(DiaryTopic.PRESSURE, 7, records)
+        assertTrue(result.contains("Среднее: 127/74"))
+        assertTrue(result.contains("Последнее: 127/74"))
+        assertEquals(126.0, records.first().value1, 0.0)
+    }
 }

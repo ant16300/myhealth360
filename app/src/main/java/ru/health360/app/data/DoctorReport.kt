@@ -7,6 +7,9 @@ import android.graphics.pdf.PdfDocument
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.StyleSpan
 import ru.health360.app.BackupPayload
 import java.io.OutputStream
 import java.time.Instant
@@ -16,22 +19,27 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 internal object DoctorReport {
-    data class Line(val text: String, val heading: Boolean = false)
+    data class Line(val text: String, val heading: Boolean = false, val emphasized: List<IntRange> = emptyList())
     fun build(payload: BackupPayload, days: Int, now: Long, includeMeds: Boolean, zone: ZoneId): List<Line> {
         require(days in setOf(0, 7, 14, 30, 90, 365))
         val current = Instant.ofEpochMilli(now).atZone(zone)
         val start = if (days == 0) 0L else current.toLocalDate().minusDays(days.toLong() - 1).atStartOfDay(zone).toInstant().toEpochMilli()
-        val rows = payload.measurements.filter { it.measuredAt in start..now }.sortedByDescending { it.measuredAt }
-        val intakes = payload.intakes.filter { it.takenAt in start..now }.sortedByDescending { it.takenAt }
+        val rows = payload.measurements.filter { it.measuredAt in start..now }.sortedBy { it.measuredAt }
+        val events = ReportMeasurements.events(rows)
         val formatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
         fun date(t: Long) = Instant.ofEpochMilli(t).atZone(zone).format(formatter)
         fun fmt(v: Double) = if (v % 1.0 == 0.0) String.format(Locale.ROOT, "%.0f", v) else String.format(Locale.forLanguageTag("ru"), "%.1f", v)
-        fun value(m: Measurement) = fmt(m.value1) + (m.value2?.let { "/" + fmt(it) } ?: "") + " " + m.unit
+        fun value(m: Measurement): String {
+            fun display(v: Double) = if (m.type == "Давление" || m.type == "Пульс") HealthValueFormat.vital(v) else fmt(v)
+            return display(m.value1) + (m.value2?.let { "/" + display(it) } ?: "") + " " + m.unit
+        }
+        fun note(m: Measurement) = m.note.takeUnless { it.isBlank() || (m.type == "Пульс" && it == ReportMeasurements.linkedPulseNote) }
         return buildList {
             add(Line("Отчёт для врача", true))
             add(Line("Сформирован: " + date(now)))
             add(Line(if (days == 0) "Период: вся история до " + date(now) else "Период: " + date(start) + " — " + date(now)))
-            add(Line("Измерений: ${rows.size}"))
+            add(Line("Событий измерения: ${events.size}"))
+            add(Line("Измерений давления: ${rows.count { it.type == "Давление" && it.value2 != null }}"))
             val bp = rows.filter { it.type == "Давление" && it.value2 != null && it.value1.isFinite() && it.value2!!.isFinite() }
             if (bp.isNotEmpty()) {
                 add(Line("Среднее давление: ${bp.map { it.value1 }.average().roundToInt()}/${bp.map { it.value2!! }.average().roundToInt()} мм рт. ст. (n=${bp.size})"))
@@ -41,16 +49,49 @@ internal object DoctorReport {
             if (pulse.isNotEmpty()) add(Line("Средний пульс: ${pulse.map { it.value1 }.average().roundToInt()} уд/мин (n=${pulse.size})"))
             add(Line("Измерения", true))
             if (rows.isEmpty()) add(Line("Нет записей за выбранный период."))
-            rows.forEach { add(Line(date(it.measuredAt) + " | " + it.type + ": " + value(it) + if (it.note.isBlank()) "" else " | " + it.note)) }
+            events.forEach { event ->
+                val m = event.measurement
+                val emphasis = mutableListOf<IntRange>()
+                val content = buildString {
+                    fun appendVital(v: Double?, rule: ReportThresholds) {
+                        val from = length
+                        append(v?.let(HealthValueFormat::vital) ?: "—")
+                        if (rule.emphasize(v)) emphasis += from until length
+                    }
+                    append(date(m.measuredAt)).append(" | ").append(m.type).append(": ")
+                    when {
+                        m.type == "Давление" && m.unit == "мм рт. ст." -> {
+                            appendVital(m.value1, ReportThresholds.SYSTOLIC)
+                            append("/")
+                            appendVital(m.value2, ReportThresholds.DIASTOLIC)
+                            append(" ").append(m.unit)
+                        }
+                        m.type == "Пульс" && m.unit == "уд/мин" -> {
+                            appendVital(m.value1, ReportThresholds.PULSE)
+                            append(" ").append(m.unit)
+                        }
+                        else -> append(value(m))
+                    }
+                    event.linkedPulse?.let {
+                        append(" | Пульс: ")
+                        if (it.unit == "уд/мин") {
+                            appendVital(it.value1, ReportThresholds.PULSE)
+                            append(" ").append(it.unit)
+                        } else append(value(it))
+                    }
+                    note(m)?.let { append(" | ").append(it) }
+                    event.linkedPulse?.let { pulse -> note(pulse)?.let { append(" | ").append(it) } }
+                }
+                add(Line(content, emphasized = emphasis))
+            }
             if (includeMeds) {
                 add(Line("Препараты — текущий список", true))
-                if (payload.medicines.isEmpty()) add(Line("Нет записей."))
-                payload.medicines.sortedBy { it.name }.forEach { med ->
-                    add(Line(listOf(med.name, med.dose, if (med.active) "активен" else "неактивен", med.schedule, med.instructions).filter { it.isNotBlank() }.joinToString(" | ")))
+                val active = payload.medicines.filter { it.active }.sortedBy { it.name }
+                if (active.isEmpty()) add(Line("Нет активных препаратов."))
+                active.flatMap(MedicationSchedules::reportRows).forEach { med ->
+                    add(Line(listOf(med.name, med.dose, med.time, med.frequency, med.comment)
+                        .filter { it.isNotBlank() }.joinToString(" | ")))
                 }
-                add(Line("Журнал приёма за период", true))
-                if (intakes.isEmpty()) add(Line("Нет отметок за выбранный период."))
-                intakes.forEach { add(Line(listOf(date(it.takenAt), it.medicineName, it.dose, it.note).filter { it.isNotBlank() }.joinToString(" | "))) }
             }
             add(Line("Данные внесены пользователем. Отчёт не является медицинским заключением."))
         }
@@ -78,7 +119,12 @@ internal object DoctorReport {
         try {
             nextPage()
             lines.forEach { line ->
-                val layout = StaticLayout.Builder.obtain(line.text, 0, line.text.length, if (line.heading) bold else regular, 515)
+                val styled = SpannableString(line.text)
+                line.emphasized.forEach { range ->
+                    if (!range.isEmpty() && range.first >= 0 && range.last < styled.length)
+                        styled.setSpan(StyleSpan(Typeface.BOLD), range.first, range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                val layout = StaticLayout.Builder.obtain(styled, 0, styled.length, if (line.heading) bold else regular, 515)
                     .setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(false).setLineSpacing(2f, 1f).build()
                 if (line.heading && y + layout.height + 28 > 790) nextPage()
                 var from = 0

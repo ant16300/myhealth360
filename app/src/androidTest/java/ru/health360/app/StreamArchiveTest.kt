@@ -92,4 +92,73 @@ class StreamArchiveTest {
             assertArrayEquals("Archive restore must leave optional model untouched", sentinel, model.readBytes())
         } finally { source.delete(); backup.delete(); model.delete() }
     }
+
+    @Test fun plainBackupIsVerifiedAndTamperingDoesNotTouchDiary() = runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val dao = HealthDatabase.get(ctx).dao()
+        val (payload, documents) = dao.snapshotWithDocuments()
+        val directory = File(ctx.filesDir, "restored_archive").apply { mkdirs() }
+        val backup = File(directory, UUID.randomUUID().toString() + ".bin")
+        val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".archive", backup)
+        try {
+            val contents = StreamArchive.exportPlain(ctx, uri, payload, documents)
+            assertEquals(BackupContents(payload.measurements.size, payload.medicines.size,
+                documents.size, payload.reminders.size, payload.intakes.size), contents)
+            assertEquals(contents, BackupContents.decode(contents.encode()))
+            assertTrue(backup.inputStream().use { StreamArchive.isPlain(it) })
+            val prepared = StreamArchive.preparePlain(ctx, uri)
+            try {
+                assertEquals(payload.measurements, prepared.payload.measurements)
+                assertEquals(documents.size, prepared.documents!!.size)
+                assertEquals(documents, dao.exportDocuments())
+                StreamArchive.restore(ctx, dao, prepared)
+            } finally { prepared.discard() }
+            assertEquals(payload.measurements, dao.exportMeasurements())
+            assertEquals(documents.map { it.title to it.note }.sortedBy { it.first },
+                dao.exportDocuments().map { it.title to it.note }.sortedBy { it.first })
+            val before = dao.exportDocuments()
+            val stagingBefore = ctx.cacheDir.listFiles().orEmpty().filter { it.name.startsWith("restore-") }.map { it.name }.toSet()
+            java.io.RandomAccessFile(backup, "rw").use { file ->
+                val position = file.length() - 1
+                file.seek(position)
+                val byte = file.read()
+                file.seek(position)
+                file.write(byte xor 1)
+            }
+            assertTrue(runCatching { StreamArchive.preparePlain(ctx, uri) }.isFailure)
+            assertEquals(before, dao.exportDocuments())
+            assertEquals(payload.measurements, dao.exportMeasurements())
+            assertEquals(stagingBefore, ctx.cacheDir.listFiles().orEmpty().filter { it.name.startsWith("restore-") }.map { it.name }.toSet())
+        } finally { backup.delete() }
+        Unit
+    }
+
+    @Test fun invalidSourceDoesNotOverwriteExistingDestinationAndThemeRoundTrips() = runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val dao = HealthDatabase.get(ctx).dao()
+        val (payload, documents) = dao.snapshotWithDocuments()
+        val directory = File(ctx.filesDir, "restored_archive").apply { mkdirs() }
+        val destination = File(directory, UUID.randomUUID().toString() + ".bin")
+        val missing = File(directory, UUID.randomUUID().toString() + ".bin")
+        val target = FileProvider.getUriForFile(ctx, ctx.packageName + ".archive", destination)
+        val invalid = HealthDocument(title="Unavailable fixture", uri=FileProvider.getUriForFile(ctx,ctx.packageName+".archive",missing).toString())
+        try {
+            val contents = StreamArchive.exportPlain(ctx,target,payload.copy(appearanceMode="dark"),documents)
+            assertEquals(documents.size, contents.documents)
+            val previousDigest = MessageDigest.getInstance("SHA-256").digest(destination.readBytes())
+            assertTrue(runCatching { StreamArchive.exportPlain(ctx,target,payload,documents+invalid) }.isFailure)
+            assertArrayEquals(previousDigest,MessageDigest.getInstance("SHA-256").digest(destination.readBytes()))
+            val verified=StreamArchive.preparePlain(ctx,target)
+            try {
+                assertEquals("dark",verified.payload.appearanceMode)
+                assertEquals(payload.measurements,verified.payload.measurements)
+                assertEquals(documents.size,verified.documents?.size)
+                assertEquals(contents, BackupContents(verified.payload.measurements.size, verified.payload.medicines.size,
+                    requireNotNull(verified.documents).size, verified.payload.reminders.size, verified.payload.intakes.size))
+            } finally { verified.discard() }
+            assertTrue(runCatching { StreamArchive.exportPlain(ctx,target,payload.copy(appearanceMode="invalid"),documents) }.isFailure)
+            assertArrayEquals(previousDigest,MessageDigest.getInstance("SHA-256").digest(destination.readBytes()))
+        } finally { destination.delete() }
+        Unit
+    }
 }

@@ -24,7 +24,8 @@ data class Medicine(
     val dose: String = "",
     val instructions: String = "",
     val active: Boolean = true,
-    @ColumnInfo(defaultValue = "''") val schedule: String = ""
+    @ColumnInfo(defaultValue = "''") val schedule: String = "",
+    val structuredSchedule: String? = null
 )
 
 @Entity(tableName = "reminders")
@@ -36,7 +37,13 @@ data class Reminder(
     val minute: Int,
     val weekdaysMask: Int = 127,
     val enabled: Boolean = true,
-    @ColumnInfo(defaultValue = "0") val monthDay: Int = 0
+    @ColumnInfo(defaultValue = "0") val monthDay: Int = 0,
+    val actionType: String? = null,
+    val medicalAt: Long? = null,
+    val medicalNotifyAt: Long? = null,
+    @ColumnInfo(defaultValue = "0") val reportOfferResolved: Boolean = false,
+    val lastHandledOccurrence: Long? = null,
+    val lastHandledStatus: String? = null
 )
 
 
@@ -47,7 +54,8 @@ data class MedicationIntake(
     val medicineName: String,
     val dose: String = "",
     val takenAt: Long = System.currentTimeMillis(),
-    val note: String = ""
+    val note: String = "",
+    val scheduledOccurrence: Long? = null
 )
 
 @Entity(tableName = "health_documents", indices = [Index("addedAt")])
@@ -71,13 +79,60 @@ data class HealthDocument(
     @Query("SELECT * FROM medicines ORDER BY name") fun medicines(): Flow<List<Medicine>>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveMedicine(item: Medicine): Long
     @Query("SELECT * FROM reminders ORDER BY hour, minute") fun reminders(): Flow<List<Reminder>>
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveReminder(item: Reminder): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertReminder(item: Reminder): Long
+    @Transaction suspend fun saveReminder(item: Reminder): Long {
+        val old = reminderById(item.id)
+        val sameSchedule = old != null && old.hour == item.hour && old.minute == item.minute &&
+            old.weekdaysMask == item.weekdaysMask && old.monthDay == item.monthDay &&
+            ru.health360.app.reminders.ReminderRoute.action(old) == ru.health360.app.reminders.ReminderRoute.action(item) &&
+            old.medicalAt == item.medicalAt && old.medicalNotifyAt == item.medicalNotifyAt
+        return upsertReminder(item.copy(
+            lastHandledOccurrence = if (sameSchedule) old?.lastHandledOccurrence else null,
+            lastHandledStatus = if (sameSchedule) old?.lastHandledStatus else null))
+    }
+    @Query("UPDATE reminders SET lastHandledOccurrence = :occurrence, lastHandledStatus = :status WHERE id = :id AND enabled = 1 AND (lastHandledOccurrence IS NULL OR lastHandledOccurrence < :occurrence)")
+    suspend fun updateReminderOccurrence(id: Long, occurrence: Long, status: String): Int
+    @Transaction suspend fun markReminderOccurrence(id: Long, occurrence: Long, status: String, now: java.time.ZonedDateTime): Boolean {
+        require(status == "completed" || status == "skipped")
+        val reminder = reminderById(id) ?: return false
+        if (!ru.health360.app.reminders.ReminderDates.isCurrentOccurrence(now, reminder, occurrence)) return false
+        if (status == "completed" && ru.health360.app.reminders.ReminderRoute.action(reminder) == ru.health360.app.reminders.ReminderRoute.MEDICINES) return false
+        return updateReminderOccurrence(id, occurrence, status) == 1
+    }
+    /** Return true only if this save also completed the current reminder.
+     * A deliberate manual measurement is still saved for expired or skipped events. */
+    @Transaction suspend fun saveMeasurementsFromReminder(id: Long, occurrence: Long, items: List<Measurement>, now: java.time.ZonedDateTime): Boolean {
+        val reminder = reminderById(id)
+        val expected = reminder?.let { ru.health360.app.reminders.ReminderRoute.measurementType(ru.health360.app.reminders.ReminderRoute.action(it)) }
+        val completed = if (occurrence > 0L && reminder != null && expected != null && items.any { it.type == expected }) {
+            check(reminder.lastHandledOccurrence != occurrence || reminder.lastHandledStatus != "completed") { "Reminder already completed" }
+            markReminderOccurrence(id, occurrence, "completed", now)
+        } else false
+        // Both the measurement and any completion marker commit in the same transaction.
+        saveMeasurements(items)
+        return completed
+    }
+    @Query("UPDATE reminders SET reportOfferResolved = 1 WHERE id = :id AND medicalAt = :eventAt") suspend fun resolveReportOffer(id: Long, eventAt: Long): Int
     @Query("DELETE FROM reminders WHERE id = :id") suspend fun deleteReminder(id: Long)
     @Query("DELETE FROM medicines WHERE id = :id") suspend fun deleteMedicine(id: Long)
     @Query("SELECT * FROM medication_intakes ORDER BY takenAt DESC") fun intakes(): Flow<List<MedicationIntake>>
     @Insert suspend fun addIntake(item: MedicationIntake): Long
+    @Query("SELECT * FROM medication_intakes WHERE scheduledOccurrence = :occurrence") suspend fun intakesAt(occurrence: Long): List<MedicationIntake>
+    @Transaction suspend fun confirmMedicationEvent(occurrence: Long, chosen: Map<Long, Pair<String, String>>, zone: java.time.ZoneId): Int {
+        val now = System.currentTimeMillis()
+        if (occurrence <= 0L || occurrence > now || now - occurrence > 24 * 60 * 60_000L) return 0
+        val existing = intakesAt(occurrence).map { it.medicineId }.toSet()
+        val eligible = MedicationEvents.at(exportMedicines(), occurrence, zone).entries
+            .filter { it.confirm && chosen[it.medicineId] == (it.name to it.dose) && it.medicineId !in existing }
+        eligible.forEach { entry ->
+            addIntake(MedicationIntake(medicineId = entry.medicineId, medicineName = entry.name, dose = entry.dose,
+                takenAt = now, scheduledOccurrence = occurrence))
+        }
+        return eligible.size
+    }
     @Query("SELECT * FROM health_documents ORDER BY addedAt DESC") fun documents(): Flow<List<HealthDocument>>
     @Insert suspend fun addDocument(item: HealthDocument): Long
+    @Update suspend fun updateDocument(item: HealthDocument): Int
     @Query("DELETE FROM health_documents WHERE id = :id") suspend fun deleteDocument(id: Long)
     @Query("DELETE FROM health_documents") suspend fun clearDocuments()
     @Insert suspend fun insertDocuments(items: List<HealthDocument>)
@@ -107,13 +162,15 @@ data class HealthDocument(
     }
     @Transaction suspend fun snapshotBackup(): ru.health360.app.BackupPayload =
         ru.health360.app.BackupPayload(measurements = exportMeasurements(), medicines = exportMedicines(), reminders = exportReminders(), intakes = exportIntakes())
+    @Transaction suspend fun snapshotWithDocuments(): Pair<ru.health360.app.BackupPayload, List<HealthDocument>> =
+        snapshotBackup() to exportDocuments()
     @Query("SELECT * FROM reminders WHERE id = :id LIMIT 1") suspend fun reminderById(id: Long): Reminder?
     @Query("SELECT * FROM measurements ORDER BY measuredAt DESC") suspend fun exportMeasurements(): List<Measurement>
     @Query("SELECT * FROM medicines ORDER BY name") suspend fun exportMedicines(): List<Medicine>
     @Query("SELECT * FROM reminders ORDER BY hour, minute") suspend fun exportReminders(): List<Reminder>
 }
 
-@Database(entities = [Measurement::class, Medicine::class, Reminder::class, MedicationIntake::class, HealthDocument::class], version = 3, exportSchema = true)
+@Database(entities = [Measurement::class, Medicine::class, Reminder::class, MedicationIntake::class, HealthDocument::class], version = 8, exportSchema = true)
 abstract class HealthDatabase : RoomDatabase() {
     abstract fun dao(): HealthDao
     companion object {
@@ -130,6 +187,34 @@ abstract class HealthDatabase : RoomDatabase() {
         private val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE reminders ADD COLUMN monthDay INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE reminders ADD COLUMN actionType TEXT")
+            }
+        }
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE medicines ADD COLUMN structuredSchedule TEXT")
+            }
+        }
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE medication_intakes ADD COLUMN scheduledOccurrence INTEGER")
+            }
+        }
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE reminders ADD COLUMN medicalAt INTEGER")
+                db.execSQL("ALTER TABLE reminders ADD COLUMN medicalNotifyAt INTEGER")
+                db.execSQL("ALTER TABLE reminders ADD COLUMN reportOfferResolved INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE reminders ADD COLUMN lastHandledOccurrence INTEGER")
+                db.execSQL("ALTER TABLE reminders ADD COLUMN lastHandledStatus TEXT")
             }
         }
         @Volatile private var INSTANCE: HealthDatabase? = null
@@ -154,7 +239,7 @@ abstract class HealthDatabase : RoomDatabase() {
             try {
                 room = Room.databaseBuilder(context, HealthDatabase::class.java, name)
                     .openHelperFactory(PreservingCipherFactory(key))
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                     .apply { if (fresh) setJournalMode(RoomDatabase.JournalMode.TRUNCATE) }
                     .build()
                 val opened = room.openHelper.writableDatabase

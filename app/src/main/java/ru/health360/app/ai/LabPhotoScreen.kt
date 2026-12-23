@@ -1,14 +1,16 @@
 package ru.health360.app.ai
 
 import android.graphics.BitmapFactory
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
-import android.net.Uri
-import android.os.Handler
-import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -17,17 +19,33 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import ru.health360.app.data.HealthDao
+import ru.health360.app.data.HealthDocument
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ru.health360.app.data.DocumentStore
 import com.googlecode.tesseract.android.TessBaseAPI
 import java.io.File
 
+// Limit native OCR to one job, including when a previous screen is being disposed.
+private val labOcrMutex = Mutex()
+
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun LabPhotoScreen(dao: HealthDao) {
     val context = LocalContext.current
@@ -37,105 +55,200 @@ fun LabPhotoScreen(dao: HealthDao) {
     var saved by remember { mutableStateOf(false) }
     var verified by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
-    var selectedUri by remember { mutableStateOf<Uri?>(null) }
     var owner by remember { mutableStateOf<String?>(null) }
     var recognizedText by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("Выберите фотографию или скан лабораторного бланка.") }
     var busy by remember { mutableStateOf(false) }
+    var reviewBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var reviewedFile by remember { mutableStateOf<File?>(null) }
+    var privacyWarning by remember { mutableStateOf(false) }
     var askOwner by remember { mutableStateOf(false) }
+    var pendingCamera by rememberSaveable { mutableStateOf<String?>(null) }
+    DisposableEffect(Unit) {
+        onDispose {
+            reviewedFile?.delete()
+        }
+    }
+    LaunchedEffect(Unit) {
+        val pending = pendingCamera
+        withContext(Dispatchers.IO) {
+            LabPhotoPrivacy.prune(context)
+            LabCameraCapture.prune(context, pending)
+        }
+    }
+    val documents by dao.documents().collectAsStateWithLifecycle(emptyList())
+    var manualOpen by remember { mutableStateOf(false) }
+    var manualEditing by remember { mutableStateOf<HealthDocument?>(null) }
 
-    fun recognize(uri: Uri) {
+    fun recognize(file: File) {
+        if (busy) return
         busy = true
         status = "Распознаю текст на устройстве…"
-        Thread {
-            var api: TessBaseAPI? = null
-            var bitmap: android.graphics.Bitmap? = null
-            var ocrBitmap: android.graphics.Bitmap? = null
+        scope.launch {
+            var keepReviewedFile = false
             try {
-                val dataDir = File(context.filesDir, "tesseract")
-                val tessdataDir = File(dataDir, "tessdata")
-                if (!tessdataDir.exists() && !tessdataDir.mkdirs()) {
-                    throw IllegalStateException("Не удалось создать каталог языковой модели")
+                val result = withContext(Dispatchers.IO) {
+                    labOcrMutex.withLock {
+                        currentCoroutineContext().ensureActive()
+                        var api: TessBaseAPI? = null
+                        var bitmap: Bitmap? = null
+                        var ocrBitmap: Bitmap? = null
+                        try {
+                            val dataDir = File(context.filesDir, "tesseract")
+                            val tessdataDir = File(dataDir, "tessdata")
+                            OcrAssets.install(context.applicationContext, tessdataDir)
+                            currentCoroutineContext().ensureActive()
+                            val oriented = BitmapFactory.decodeFile(file.absolutePath)
+                                ?: error("Не удалось прочитать проверенное фото")
+                            bitmap = oriented
+                            val preparedBitmap = prepareForOcr(oriented)
+                            ocrBitmap = preparedBitmap
+                            val tess = TessBaseAPI()
+                            api = tess
+                            check(tess.init(dataDir.absolutePath, "rus+eng", TessBaseAPI.OEM_LSTM_ONLY))
+                            tess.setVariable("preserve_interword_spaces", "1")
+                            val modes = listOf(
+                                TessBaseAPI.PageSegMode.PSM_AUTO,
+                                TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK,
+                                TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT
+                            )
+                            val candidates = modes.map { mode ->
+                                // A native call cannot be interrupted safely. Stop at the next
+                                // boundary and never publish results to a disposed screen.
+                                currentCoroutineContext().ensureActive()
+                                tess.setPageSegMode(mode)
+                                tess.setImage(preparedBitmap)
+                                tess.getUTF8Text()?.trim().orEmpty()
+                            }
+                            currentCoroutineContext().ensureActive()
+                            LabPhotoPrivacy.selectOcrText(candidates)
+                        } finally {
+                            runCatching { api?.recycle() }
+                            runCatching { ocrBitmap?.recycle() }
+                            runCatching { bitmap?.recycle() }
+                        }
+                    }
                 }
-                OcrAssets.install(context, tessdataDir)
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                (context.contentResolver.openInputStream(uri) ?: error("Не удалось прочитать изображение")).use { BitmapFactory.decodeStream(it, null, bounds) }
-                require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Некорректное изображение" }
-                var sample = 1
-                while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 3200) sample *= 2
-                val options = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888 }
-                val decodedBitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-                    ?: throw IllegalStateException("Не удалось прочитать изображение")
-                bitmap = decodedBitmap
-                val orientation = runCatching {
-                    context.contentResolver.openInputStream(uri)?.use { stream ->
-                        android.media.ExifInterface(stream).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)
-                    } ?: 1
-                }.getOrDefault(1)
-                val oriented = OcrOrientation.correct(decodedBitmap, orientation)
-                if (oriented !== decodedBitmap) decodedBitmap.recycle()
-                bitmap = oriented
-                val preparedBitmap = prepareForOcr(oriented)
-                ocrBitmap = preparedBitmap
-                val tess = TessBaseAPI()
-                api = tess
-                if (!tess.init(dataDir.absolutePath, "rus+eng", TessBaseAPI.OEM_LSTM_ONLY)) {
-                    throw IllegalStateException("Не удалось запустить русское распознавание")
-                }
-                tess.setVariable("preserve_interword_spaces", "1")
-                val modes = listOf(
-                    TessBaseAPI.PageSegMode.PSM_AUTO,
-                    TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK,
-                    TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT
-                )
-                val candidates = modes.map { mode ->
-                    tess.setPageSegMode(mode)
-                    tess.setImage(preparedBitmap)
-                    tess.getUTF8Text()?.trim().orEmpty()
-                }
-                val result = candidates.maxByOrNull { text ->
-                    text.length + text.count { it.isDigit() } * 3 + text.count { it.isLetter() }
-                }.orEmpty()
-                Handler(Looper.getMainLooper()).post {
-                    recognizedText = result
-                    parsed = parseLabMarkers(result)
-                    saved = false
-                    status = if (result.isBlank()) "Текст не найден. Попробуйте фото без бликов, строго сверху и в хорошем фокусе."
+                privacyWarning = result.privacyWarning
+                recognizedText = result.text
+                parsed = if (privacyWarning) emptyList() else parseLabMarkers(result.text)
+                saved = false
+                keepReviewedFile = !privacyWarning && result.text.isNotBlank()
+                status = if (privacyWarning) "В тексте возможны лишние персональные данные. Обрежьте фото иначе или введите результаты вручную. Ничего не сохранено." else if (result.text.isBlank()) "Текст не найден. Попробуйте фото без бликов, строго сверху и в хорошем фокусе."
                     else "Распознавание завершено. Обязательно сверьте цифры, запятые, единицы и референсы с оригиналом."
-                    busy = false
-                }
-            } catch (error: Exception) {
-                Handler(Looper.getMainLooper()).post {
-                    status = "Ошибка: " + (error.localizedMessage ?: "не удалось распознать документ")
-                    busy = false
-                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                status = "Не удалось распознать документ. Выберите другое фото или введите результаты вручную."
             } finally {
-                runCatching { api?.recycle() }
-                runCatching { ocrBitmap?.recycle() }
-                runCatching { bitmap?.recycle() }
+                // A failed, empty or rejected OCR result cannot be saved.
+                // Do not retain its temporary medical image until the screen is closed.
+                if (!keepReviewedFile) {
+                    file.delete()
+                    if (reviewedFile == file) reviewedFile = null
+                }
+                busy = false
             }
-        }.start()
+        }
+    }
+
+    // Both acquisition paths use identical orientation, crop, privacy and OCR checks.
+    fun loadPhoto(uri: Uri, rawCapture: String? = null) {
+        owner = null
+        recognizedText = ""
+        parsed = emptyList()
+        saved = false
+        verified = false
+        privacyWarning = false
+        reviewedFile?.delete()
+        reviewedFile = null
+        busy = true
+        // Enter the cleanup block before the first dispatcher switch.
+        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            var decoded: Bitmap? = null
+            try {
+                withContext(Dispatchers.IO) { decoded = LabPhotoPrivacy.decode(context, uri) }
+                reviewBitmap = requireNotNull(decoded)
+                decoded = null // ownership transferred to the preview
+                status = "Проверьте фото перед распознаванием."
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { status = "Не удалось открыть фото. Выберите другое или введите вручную." }
+            finally {
+                decoded?.recycle()
+                rawCapture?.let {
+                    val removed = runCatching { LabCameraCapture.release(context, it) }.isSuccess
+                    if (!removed) status = "Не удалось удалить временный снимок. Очистка будет повторена."
+                }
+                busy = false
+            }
+        }
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            selectedUri = uri
-            owner = null
-            recognizedText = ""
-            parsed = emptyList()
-            saved = false
-            verified = false
-            askOwner = true
+        if (uri != null) loadPhoto(uri)
+    }
+    val captureContract = remember {
+        object : ActivityResultContracts.TakePicture() {
+            override fun createIntent(context: Context, input: Uri): Intent =
+                super.createIntent(context, input).apply {
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                    clipData = ClipData.newRawUri("Фото анализа", input)
+                }
+        }
+    }
+    val camera = rememberLauncherForActivityResult(captureContract) { success ->
+        val token = pendingCamera
+        pendingCamera = null
+        if (token != null) {
+            if (success) {
+                try { loadPhoto(LabCameraCapture.readUri(context, token), rawCapture = token) }
+                catch (_: Exception) {
+                    runCatching { LabCameraCapture.release(context, token) }
+                    status = "Не удалось получить снимок. Попробуйте ещё раз или выберите фото."
+                }
+            } else {
+                runCatching { LabCameraCapture.release(context, token) }
+                status = "Съёмка отменена. Можно выбрать фото или ввести анализ вручную."
+            }
         }
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Анализы по фото", style = MaterialTheme.typography.headlineSmall)
+        Text("Анализы", style = MaterialTheme.typography.headlineSmall)
+        OutlinedButton(onClick = { manualEditing = null; manualOpen = true }, modifier = Modifier.fillMaxWidth(), enabled = !busy && !saving) {
+            Text("Ввести вручную")
+        }
+        val manualEntries = documents.filter { it.mimeType == DocumentStore.manualLabMime }
+        if (manualEntries.isNotEmpty()) {
+            Text("Введённые вручную", style = MaterialTheme.typography.titleMedium)
+            manualEntries.forEach { entry ->
+                OutlinedButton(onClick = { manualEditing = entry; manualOpen = true },
+                    modifier = Modifier.fillMaxWidth(), enabled = !busy && !saving) {
+                    Text(entry.title)
+                }
+            }
+        }
+        Text("Распознавание по фото", style = MaterialTheme.typography.titleMedium)
+        Text("Один медицинский документ в кадре. Уберите посторонние документы и личные данные. Снимайте при хорошем освещении, без бликов; текст должен быть чётким и полностью видимым.", style = MaterialTheme.typography.bodySmall)
         Text("Распознавание выполняется на устройстве. Русская и английская языковые модели уже входят в приложение. Интернет не нужен.", style = MaterialTheme.typography.bodyMedium)
-        Button(onClick = { picker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth(), enabled = !busy && !saving) {
+        Button(onClick = { picker.launch(arrayOf("image/*")) }, modifier = Modifier.fillMaxWidth(), enabled = !busy && !saving && pendingCamera == null) {
             Text("Выбрать фото анализа")
         }
-        if (selectedUri != null) Text("Изображение выбрано", style = MaterialTheme.typography.labelMedium)
+        OutlinedButton(onClick = {
+            try {
+                val capture = LabCameraCapture.create(context)
+                pendingCamera = capture.token
+                camera.launch(capture.uri)
+            } catch (_: Exception) {
+                pendingCamera?.let { runCatching { LabCameraCapture.release(context, it) } }
+                pendingCamera = null
+                status = "Камера недоступна. Выберите готовое фото или введите анализ вручную."
+            }
+        }, modifier = Modifier.fillMaxWidth(), enabled = !busy && !saving && pendingCamera == null) {
+            Text("Сфотографировать анализ")
+        }
+        Text("Для съёмки открывается установленное приложение камеры. Снимок будет проверен перед распознаванием.", style = MaterialTheme.typography.bodySmall)
+        if (reviewedFile != null) Text("Проверенная копия фото", style = MaterialTheme.typography.labelMedium)
         if (owner != null) Text("Принадлежность: " + owner, style = MaterialTheme.typography.titleSmall)
         Text(status, style = MaterialTheme.typography.bodyMedium)
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -171,8 +284,8 @@ fun LabPhotoScreen(dao: HealthDao) {
                     Text("Я сверил(а) текст и значения с оригиналом", style = MaterialTheme.typography.bodyMedium)
                 }
                 Button(enabled = verified && owner != null && !saving, onClick = {
-                    val uri = selectedUri
-                    if (uri != null) scope.launch {
+                    val file = reviewedFile
+                    if (file != null && !privacyWarning) scope.launch {
                         saving = true
                         runCatching {
                             val summary = buildString {
@@ -183,9 +296,10 @@ fun LabPhotoScreen(dao: HealthDao) {
                                     parsed.forEach { append(it.name).append(": ").append(it.value).append(" ").append(it.unit).append("; референс: ").append(it.reference).append("; ").append(evaluateLabMarker(it.value, it.reference)).append("\n") }
                                 }
                             }
-                            DocumentStore.add(context, dao, uri, title = "Анализы — " + java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date()), note = summary)
+                            DocumentStore.addReviewedLab(context, dao, file, title = "Анализы — " + java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date()), note = summary)
+                            file.delete(); reviewedFile = null
                             saved = true
-                            status = "Анализ сохранён в архив. Сохранены текст и отдельная копия исходного фото."
+                            status = "Анализ сохранён в архив. Сохранены проверенные результаты и обрезанная копия фото без исходных метаданных."
                         }.onFailure { status = "Не удалось сохранить в архив: ${it.localizedMessage}" }
                         saving = false
                     }
@@ -195,29 +309,122 @@ fun LabPhotoScreen(dao: HealthDao) {
         }
     }
 
+    if (manualOpen) {
+        key(manualEditing?.id) {
+            var title by remember { mutableStateOf(manualEditing?.title.orEmpty()) }
+            var results by remember { mutableStateOf(manualEditing?.note.orEmpty()) }
+            var error by remember { mutableStateOf(false) }
+            var discardRequested by remember { mutableStateOf(false) }
+            fun requestDismiss() {
+                if (saving) return
+                val changed = title != manualEditing?.title.orEmpty() || results != manualEditing?.note.orEmpty()
+                if (changed) discardRequested = true else manualOpen = false
+            }
+            // Use the same safe full-screen layout as measurement entry. A small
+            // AlertDialog can lose its action row behind the IME on older phones.
+            androidx.compose.ui.window.Dialog(
+                onDismissRequest = ::requestDismiss,
+                properties = androidx.compose.ui.window.DialogProperties(
+                    usePlatformDefaultWidth = false, dismissOnClickOutside = false,
+                    decorFitsSystemWindows = false)
+            ) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    val safeInsets = WindowInsets.safeDrawing.union(WindowInsets.ime)
+                        .union(WindowInsets(bottom = 56.dp))
+                    Column(Modifier.fillMaxSize().windowInsetsPadding(safeInsets)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(enabled = !saving, onClick = ::requestDismiss) { Text("Отмена") }
+                        Text(if (manualEditing == null) "Ввести анализ вручную" else "Изменить анализ",
+                            style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Введите название, дату и результаты по лабораторному бланку. Фото не требуется.")
+                            OutlinedTextField(title, { title = it.take(1024) }, enabled = !saving,
+                                label = { Text("Название анализа") }, modifier = Modifier.fillMaxWidth()
+                                    .semantics { testTagsAsResourceId = true }.testTag("manual-lab-title"))
+                            OutlinedTextField(results, { results = it.take(100_000) }, enabled = !saving,
+                                label = { Text("Дата, показатели, значения, единицы и референсы") },
+                                minLines = 4, maxLines = 8, modifier = Modifier.fillMaxWidth()
+                                    .semantics { testTagsAsResourceId = true }.testTag("manual-lab-results"))
+                            if (error) Text("Не удалось сохранить анализ. Введённые данные не потеряны.",
+                                color = MaterialTheme.colorScheme.error)
+                        }
+                        Button(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            enabled = !saving && title.isNotBlank() && results.isNotBlank(), onClick = {
+                                if (saving || title.isBlank() || results.isBlank()) return@Button
+                                saving = true
+                                error = false
+                                val previous = manualEditing
+                                scope.launch {
+                                    try {
+                                        DocumentStore.saveManualLab(context, dao, previous, title, results)
+                                        manualOpen = false
+                                        status = "Анализ сохранён в архив."
+                                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                                    catch (_: Exception) { error = true }
+                                    finally { saving = false }
+                                }
+                            }) { Text("Сохранить") }
+                    }
+                }
+            }
+            if (discardRequested) {
+                AlertDialog(
+                    onDismissRequest = { discardRequested = false },
+                    title = { Text("Отменить ввод анализа?") },
+                    text = { Text("Несохранённые изменения будут потеряны.") },
+                    confirmButton = {
+                        TextButton(onClick = { discardRequested = false; manualOpen = false }) {
+                            Text("Не сохранять")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { discardRequested = false }) { Text("Продолжить ввод") }
+                    }
+                )
+            }
+        }
+    }
+
+    reviewBitmap?.let { bitmap ->
+        LabPhotoReview(bitmap,onApprove={file->
+            reviewBitmap=null
+            reviewedFile=file
+            askOwner=true
+        },onManual={
+            reviewBitmap=null
+            manualEditing=null
+            manualOpen=true
+        },onCancel={
+            reviewBitmap=null
+            status="Выберите другое фото или введите вручную."
+        })
+    }
+
     if (askOwner) {
         AlertDialog(
-            onDismissRequest = { askOwner = false },
+            onDismissRequest = { askOwner = false; reviewedFile?.delete(); reviewedFile = null },
             title = { Text("Чьи это анализы?") },
             text = { Text("Подтвердите владельца, чтобы не смешивать медицинские данные разных людей.") },
             confirmButton = {
                 TextButton(onClick = {
                     owner = "Ваши"
                     askOwner = false
-                    selectedUri?.let(::recognize)
+                    reviewedFile?.let(::recognize)
                 }) { Text("Да, мои") }
             },
             dismissButton = {
                 Column {
                     TextButton(onClick = {
-                        owner = "Другого человека"
                         askOwner = false
-                        selectedUri?.let(::recognize)
+                        reviewedFile?.delete(); reviewedFile = null
+                        status = "Этот дневник предназначен для ваших данных. Выберите свой анализ или введите результаты вручную."
                     }) { Text("Нет, чужие") }
                     TextButton(onClick = {
-                        owner = "Не подтверждён"
                         askOwner = false
-                        selectedUri?.let(::recognize)
+                        reviewedFile?.delete(); reviewedFile = null
+                        status = "Уточните принадлежность документа или введите результаты вручную."
                     }) { Text("Не уверен") }
                 }
             }
