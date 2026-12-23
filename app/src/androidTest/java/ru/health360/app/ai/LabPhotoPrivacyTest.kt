@@ -184,6 +184,57 @@ class LabPhotoPrivacyTest {
         } finally { page.recycle() }
     }
 
+    @Test fun actualGpsExifAndCameraOrientationAreRemovedFromReviewCopy() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val pending = LabCameraCapture.create(ctx)
+        val original = java.io.File(ctx.cacheDir, "lab-camera/${pending.token}")
+        val source = Bitmap.createBitmap(1200, 800, Bitmap.Config.ARGB_8888)
+        try {
+            source.eraseColor(Color.WHITE)
+            val canvas = Canvas(source)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; textSize = 36f }
+            for (i in 1..12) canvas.drawText("SYNTHETIC TEST 5.1", 60f, i * 58f, paint)
+            original.outputStream().use { assertTrue(source.compress(Bitmap.CompressFormat.JPEG, 95, it)) }
+            ExifInterface(original.absolutePath).apply {
+                setAttribute(ExifInterface.TAG_GPS_LATITUDE, "1/1,2/1,3/1")
+                setAttribute(ExifInterface.TAG_GPS_LATITUDE_REF, "N")
+                setAttribute(ExifInterface.TAG_GPS_LONGITUDE, "4/1,5/1,6/1")
+                setAttribute(ExifInterface.TAG_GPS_LONGITUDE_REF, "E")
+                setAttribute(ExifInterface.TAG_MAKE, "SYNTHETIC CAMERA")
+                setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, "2026:01:01 00:00:00")
+                setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_ROTATE_90.toString())
+                saveAttributes()
+            }
+            val before = original.readBytes()
+            assertNotNull(ExifInterface(original.absolutePath).getAttribute(ExifInterface.TAG_GPS_LATITUDE))
+            val decoded = LabPhotoPrivacy.decode(ctx, LabCameraCapture.readUri(ctx, pending.token))
+            try {
+                assertEquals(800, decoded.width)
+                assertEquals(1200, decoded.height)
+                val clean = LabPhotoPrivacy.sanitized(ctx, decoded)
+                try {
+                    val exif = ExifInterface(clean.absolutePath)
+                    for (tag in listOf(ExifInterface.TAG_GPS_LATITUDE, ExifInterface.TAG_GPS_LATITUDE_REF,
+                        ExifInterface.TAG_GPS_LONGITUDE, ExifInterface.TAG_GPS_LONGITUDE_REF,
+                        ExifInterface.TAG_MAKE, ExifInterface.TAG_DATETIME_ORIGINAL)) {
+                        assertNull("Private metadata survived: $tag", exif.getAttribute(tag))
+                    }
+                    assertEquals(ExifInterface.ORIENTATION_NORMAL,
+                        exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL))
+                    val image = requireNotNull(android.graphics.BitmapFactory.decodeFile(clean.absolutePath))
+                    try { assertEquals(800, image.width); assertEquals(1200, image.height) }
+                    finally { image.recycle() }
+                    assertArrayEquals("Review must not rewrite source JPEG", before, original.readBytes())
+                } finally { assertTrue(clean.delete()) }
+            } finally { decoded.recycle() }
+            LabCameraCapture.release(ctx, pending.token)
+            assertFalse("Unreviewed camera original survived cleanup", original.exists())
+        } finally {
+            source.recycle()
+            LabCameraCapture.release(ctx, pending.token)
+        }
+    }
+
     @Test fun qualityChecksAndMetadataFreeCrop() {
         val ctx=InstrumentationRegistry.getInstrumentation().targetContext
         val source=Bitmap.createBitmap(1200,1600,Bitmap.Config.ARGB_8888)

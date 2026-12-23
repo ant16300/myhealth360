@@ -683,6 +683,67 @@ class UiNavigationSmokeTest {
             tap("Посмотреть отчёт")
             visible("Страница 1")
             capture("report-preview")
+            visible("Отправить")
+            visible("Распечатать")
+            visible("Сохранить")
+            val snapshotBeforePicker = runBlocking { dao.snapshotBackup() }
+            val pickers = setOf("com.android.documentsui", "com.google.android.documentsui")
+            fun focusedPackage() = instrumentation.uiAutomation.rootInActiveWindow
+                ?.packageName?.toString().orEmpty()
+            fun reportDigests(): Map<String, String> =
+                java.io.File(context.cacheDir, "reports").walkTopDown()
+                    .filter { it.isFile && it.extension == "pdf" }
+                    .associate { file ->
+                        val digest = java.security.MessageDigest.getInstance("SHA-256")
+                        file.inputStream().use { input ->
+                            val buffer = ByteArray(8192)
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                digest.update(buffer, 0, count)
+                            }
+                        }
+                        file.canonicalPath to digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+                    }
+            val beforeFiles = reportDigests()
+            assertTrue("Prepared PDF missing", beforeFiles.isNotEmpty())
+            try {
+                tap("Сохранить")
+                val deadline = android.os.SystemClock.elapsedRealtime() + 15_000L
+                var stable = 0
+                do {
+                    val pkg = focusedPackage()
+                    stable = if (pkg in pickers && device.currentPackageName == pkg) stable + 1 else 0
+                    if (stable >= 3) break
+                    android.os.SystemClock.sleep(350)
+                } while (android.os.SystemClock.elapsedRealtime() < deadline)
+                assertTrue("PDF preview did not open the system save picker", stable >= 3)
+                capture("report-preview-save-picker")
+                repeat(3) {
+                    val pkg = focusedPackage()
+                    if (pkg in pickers && device.currentPackageName == pkg) {
+                        device.executeShellCommand("input keyevent KEYCODE_BACK")
+                        val backDeadline = android.os.SystemClock.elapsedRealtime() + 4_000L
+                        do {
+                            if (focusedPackage() == context.packageName) break
+                            android.os.SystemClock.sleep(250)
+                        } while (android.os.SystemClock.elapsedRealtime() < backDeadline)
+                        device.waitForIdle(1_000)
+                    }
+                }
+                assertEquals(context.packageName, focusedPackage())
+                visible("Просмотр отчёта")
+                visible("Сохранить")
+                assertEquals("PDF changed or was regenerated on cancelled save", beforeFiles, reportDigests())
+                val snapshotAfterPicker = runBlocking { dao.snapshotBackup() }
+                assertEquals("Cancelled report save changed diary", snapshotBeforePicker,
+                    snapshotAfterPicker.copy(exportedAt = snapshotBeforePicker.exportedAt))
+                capture("report-preview-save-cancelled")
+            } catch (failure: Throwable) {
+                runCatching { capture("report-preview-save-failure") }
+                runCatching { device.dumpWindowHierarchy(java.io.File(context.cacheDir, "ui-review/report-preview-save-failure.xml")) }
+                throw failure
+            }
             val normal = By.desc("Страница 1, масштаб 100 %")
             val zoomed = By.desc(java.util.regex.Pattern.compile("Страница 1, масштаб (10[1-9]|1[1-9][0-9]|[23][0-9]{2}|400) %"))
             val image = requireNotNull(device.wait(Until.findObject(normal), 10_000)) {

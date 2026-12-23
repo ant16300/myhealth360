@@ -35,11 +35,21 @@ internal fun ReportReadyDialog(report: PreparedReport, busy:Boolean, onView:()->
     onShare:()->Unit,onPrint:()->Unit,onSave:()->Unit,onClose:()->Unit) {
     AlertDialog(onDismissRequest=onClose,title={ Text("Отчёт готов") },text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-            Text("Отчёт для врача",style=MaterialTheme.typography.titleMedium)
-            Text(report.period)
-            Text("Формат: ${report.format.label}")
-            Text("В отчёте: " + russianQuantity(R.plurals.events, report.events))
-            report.pages?.let { Text(russianQuantity(R.plurals.pages, it)) }
+            Card(Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_nav_document), null,
+                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Отчёт для врача", style = MaterialTheme.typography.titleMedium)
+                        Text(report.period)
+                        Text("Формат: ${report.format.label}")
+                        Text("В отчёте: " + russianQuantity(R.plurals.events, report.events))
+                        report.pages?.let { Text(russianQuantity(R.plurals.pages, it)) }
+                    }
+                }
+            }
             Button(onClick=onView,enabled=!busy,modifier=Modifier.fillMaxWidth()) {
                 Icon(Icons.Outlined.Visibility,null); Spacer(Modifier.width(8.dp)); Text("Посмотреть отчёт")
             }
@@ -59,18 +69,59 @@ internal fun ReportReadyDialog(report: PreparedReport, busy:Boolean, onView:()->
 }
 
 @Composable
-internal fun PdfPreview(report:PreparedReport,onClose:()->Unit) {
-    AlertDialog(onDismissRequest=onClose,title={ Text("Отчёт для врача") },
-        text={
-            Column(Modifier.fillMaxWidth().heightIn(max=600.dp)) {
-                Text("Для увеличения страницы разведите два пальца.",style=MaterialTheme.typography.bodySmall)
-                LazyColumn(Modifier.weight(1f,fill=false),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                    items((0 until (report.pages ?: 0)).toList(),key={it}) { index ->
-                        PdfPreviewPage(report,index)
+internal fun PdfPreview(report: PreparedReport, busy: Boolean, onShare: () -> Unit, onPrint: () -> Unit,
+    onSave: () -> Unit, onClose: () -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = { if (!busy) onClose() },
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false,
+            dismissOnClickOutside = false, decorFitsSystemWindows = false)) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets(bottom = 56.dp)))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Просмотр отчёта", modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleLarge)
+                    TextButton(onClick = onClose, enabled = !busy) { Text("Закрыть") }
+                }
+                Text("Для увеличения страницы разведите два пальца.", style = MaterialTheme.typography.bodySmall)
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items((0 until (report.pages ?: 0)).toList(), key = { it }) { index ->
+                        PdfPreviewPage(report, index)
                     }
                 }
+                Button(onClick = onShare, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Outlined.Share, null); Spacer(Modifier.width(8.dp)); Text("Отправить")
+                }
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val effectiveWidth = maxWidth.value / maxOf(1f, androidx.compose.ui.platform.LocalDensity.current.fontScale)
+                    if (effectiveWidth >= 300f) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = onPrint, enabled = !busy, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Outlined.Print, null); Spacer(Modifier.width(6.dp)); Text("Распечатать")
+                            }
+                            OutlinedButton(onClick = onSave, enabled = !busy, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Outlined.FileDownload, null); Spacer(Modifier.width(6.dp)); Text("Сохранить")
+                            }
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            OutlinedButton(onClick = onPrint, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                                Icon(Icons.Outlined.Print, null); Spacer(Modifier.width(8.dp)); Text("Распечатать")
+                            }
+                            OutlinedButton(onClick = onSave, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                                Icon(Icons.Outlined.FileDownload, null); Spacer(Modifier.width(8.dp)); Text("Сохранить")
+                            }
+                        }
+                    }
+                }
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text("Файл содержит медицинские данные. Передавайте его только доверенному получателю.",
+                    style = MaterialTheme.typography.bodySmall)
             }
-        },confirmButton={TextButton(onClick=onClose){Text("Закрыть")}})
+        }
+    }
 }
 
 // The pinned Compose Foundation version marks the canPan overload experimental.

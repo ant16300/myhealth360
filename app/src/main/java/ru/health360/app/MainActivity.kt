@@ -845,16 +845,8 @@ class MainActivity : ComponentActivity() {
         AlertDialog(onDismissRequest={},title={Text("Подготовка отчёта")},text={LinearProgressIndicator(Modifier.fillMaxWidth())},confirmButton={})
     }
     readyReport?.let { report ->
-        if(previewReport && report.format==ReportFormat.PDF) PdfPreview(report){previewReport=false}
-        else ReportReadyDialog(report,reportBusy,
-            onView={
-                if(report.format==ReportFormat.PDF)previewReport=true
-                else runCatching {report.openExternal(context)}.onFailure {
-                    Toast.makeText(context,"Нет подходящего просмотрщика. Сохраните или отправьте файл.",Toast.LENGTH_LONG).show()
-                }
-            },
-            onShare={runCatching{report.share(context)}.onFailure{Toast.makeText(context,"Не удалось открыть меню отправки",Toast.LENGTH_LONG).show()}},
-            onPrint={
+        val sharePrepared: () -> Unit = {runCatching{report.share(context)}.onFailure{Toast.makeText(context,"Не удалось открыть меню отправки",Toast.LENGTH_LONG).show()}}
+        val printPrepared: () -> Unit = {
                 if(report.format==ReportFormat.PDF)runCatching{report.print(context)}.onFailure{
                     Toast.makeText(context,"Печать недоступна. Сохраните или отправьте PDF.",Toast.LENGTH_LONG).show()
                 }
@@ -870,16 +862,27 @@ class MainActivity : ComponentActivity() {
                         } finally { reportBusy=false }
                     }
                 }
-            },
-            onSave={
+            }
+        val savePrepared: () -> Unit = {
                 val intent=Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type=report.format.mime
                     putExtra(Intent.EXTRA_TITLE,report.name)
                 }
                 runCatching{saveReport.launch(intent)}.onFailure{Toast.makeText(context,"Не удалось открыть окно сохранения",Toast.LENGTH_LONG).show()}
+            }
+        if (previewReport && report.format == ReportFormat.PDF) {
+            PdfPreview(report, busy = reportBusy, onShare = sharePrepared, onPrint = printPrepared, onSave = savePrepared,
+                onClose = { if (!reportBusy) previewReport = false })
+        } else ReportReadyDialog(report, reportBusy,
+            onView = {
+                if (report.format == ReportFormat.PDF) previewReport = true
+                else runCatching { report.openExternal(context) }.onFailure {
+                    Toast.makeText(context, "Нет подходящего просмотрщика. Сохраните или отправьте файл.", Toast.LENGTH_LONG).show()
+                }
             },
-            onClose={if(!reportBusy){readyReport=null;previewReport=false}})
+            onShare = sharePrepared, onPrint = printPrepared, onSave = savePrepared,
+            onClose = { if (!reportBusy) { readyReport = null; previewReport = false } })
     }
     passwordMode?.let { mode ->
         var password by remember(mode) { mutableStateOf("") }
