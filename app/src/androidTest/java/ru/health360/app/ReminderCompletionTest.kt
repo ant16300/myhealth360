@@ -47,6 +47,7 @@ class ReminderCompletionTest {
             }
             val notification = requireNotNull(posted) { "Scheduled pressure notification never appeared" }.notification
             assertEquals(R.drawable.ic_notification_health, notification.smallIcon.resId)
+            assertNotNull("Original color artwork missing from notification", notification.getLargeIcon())
             assertEquals(target.toInstant().toEpochMilli(), notification.extras.getLong("occurrence"))
             assertNotNull(notification.contentIntent)
             assertTrue(notification.actions.any { it.title.toString() == "Записать" })

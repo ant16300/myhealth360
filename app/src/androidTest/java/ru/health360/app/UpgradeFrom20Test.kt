@@ -107,11 +107,41 @@ class UpgradeFrom20Test {
                     val occurrence=target.toInstant().toEpochMilli()
                     assertTrue("Upgrade must finish before the reminder falls due",System.currentTimeMillis()<occurrence)
                     // Launch the upgraded app normally; do not invoke the scheduler or receiver from the test.
-                    ctx.startActivity(android.content.Intent(ctx,MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                     val device=androidx.test.uiautomator.UiDevice.getInstance(ins)
+                    val launch=device.executeShellCommand("am start -W -n "+ctx.packageName+"/.MainActivity")
+                    assertTrue("Candidate activity launch failed: "+launch,launch.contains("Status: ok"))
                     val by=androidx.test.uiautomator.By.text("Главная")
-                    assertNotNull("Upgraded diary did not open",device.wait(androidx.test.uiautomator.Until.findObject(by),20_000))
-                    assertTrue("Cannot put upgraded diary in background",device.pressHome())
+                    val keep=androidx.test.uiautomator.By.text("Оставить пока")
+                    // The baseline deliberately contains a legacy model. Its approved
+                    // one-time migration notice can cover the underlying home screen.
+                    val readyDeadline=android.os.SystemClock.elapsedRealtime()+30_000L
+                    var homeReady=false
+                    var noticeHandled=false
+                    while(android.os.SystemClock.elapsedRealtime()<readyDeadline) {
+                        val button=device.findObject(keep)
+                        if(button!=null) {
+                            button.click()
+                            noticeHandled=true
+                        } else if(noticeHandled && device.hasObject(by)) {
+                            homeReady=true
+                            break
+                        }
+                        kotlinx.coroutines.delay(300)
+                    }
+                    if(!homeReady) {
+                        val xml=File(ctx.cacheDir,"upgrade-reminder-window.xml")
+                        runCatching { device.dumpWindowHierarchy(xml) }
+                        android.util.Log.e("UpgradeFrom20Test","Synthetic UI: "+runCatching { xml.readText().take(12000) }.getOrDefault("unavailable"))
+                        android.util.Log.e("UpgradeFrom20Test",device.executeShellCommand("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'"))
+                    }
+                    assertTrue("Upgraded diary did not open after legacy-model notice",homeReady)
+                    assertTrue("Legacy model was removed without consent",model.isFile)
+                    assertEquals("synthetic model sentinel, not actual weights",model.readText())
+                    device.executeShellCommand("input keyevent KEYCODE_HOME")
+                    val backgroundDeadline=android.os.SystemClock.elapsedRealtime()+10_000L
+                    while(device.currentPackageName==ctx.packageName && android.os.SystemClock.elapsedRealtime()<backgroundDeadline)
+                        kotlinx.coroutines.delay(250)
+                    assertNotEquals("Diary did not enter background",ctx.packageName,device.currentPackageName)
                     val deadline=occurrence+45_000L
                     var posted:android.service.notification.StatusBarNotification?=null
                     while (System.currentTimeMillis()<deadline) {

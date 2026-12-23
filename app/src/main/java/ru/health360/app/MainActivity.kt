@@ -1224,7 +1224,8 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
                 .union(WindowInsets(bottom = 56.dp))
             Column(Modifier.fillMaxSize().windowInsetsPadding(safeFormInsets).padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = ::requestDismiss, enabled = !saving,
                         contentPadding = PaddingValues(horizontal = 4.dp)) {
                         Icon(Icons.Default.ArrowBack, null)

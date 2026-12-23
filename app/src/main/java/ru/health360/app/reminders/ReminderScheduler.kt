@@ -60,7 +60,7 @@ object ReminderScheduler {
         // Snoozed deliveries recheck the current enabled DB record before displaying.
     }
 
-    private fun scheduleAlarm(context: Context, at: Long, pending: PendingIntent) {
+    internal fun scheduleAlarm(context: Context, at: Long, pending: PendingIntent) {
         val service = alarm(context)
         // Android 8–11 allow exact alarms without special access.
         // On newer versions retain a working fallback when access is denied.
@@ -140,6 +140,7 @@ object ReminderScheduler {
         val label = if (ReminderRoute.measurementType(ReminderRoute.action(reminder)) != null) "Записать" else "Открыть"
         val notification = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification_health).setContentTitle(reminder.title)
+            .setLargeIcon(NotificationArtwork.originalIcon(context))
             .setContentText(if (MedicalEvents.offerReport(reminder, System.currentTimeMillis(), java.time.ZoneId.systemDefault()))
                 "Можно подготовить актуальный отчёт для врача" else reminder.details.ifBlank { "Пора выполнить запланированное действие" })
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(publicVersion)
@@ -188,7 +189,11 @@ class ReminderReceiver : BroadcastReceiver() {
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action !in setOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED)) return
+        if (intent.action !in setOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED,
+                AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED)) return
+        if (intent.action == AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED &&
+            android.os.Build.VERSION.SDK_INT >= 31 &&
+            !(context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).canScheduleExactAlarms()) return
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {

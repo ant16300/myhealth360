@@ -42,7 +42,7 @@ internal object MedicationAlarm {
         val occurrence=MedicationEvents.next(medicines,ZonedDateTime.now()) ?: return
         val pending=PendingIntent.getBroadcast(context,0,intent(context,NEXT,occurrence),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        alarm(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,occurrence,pending)
+        ReminderScheduler.scheduleAlarm(context,occurrence,pending)
     }
     fun dismiss(context:Context,occurrence:Long) {
         manager(context).cancel(notificationTag(occurrence),1)
@@ -52,7 +52,7 @@ internal object MedicationAlarm {
         if(occurrence<=0 || occurrence>now || now-occurrence>24*60*60_000L)return
         val pending=PendingIntent.getBroadcast(context,0,intent(context,SNOOZED,occurrence),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        alarm(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,now+15*60_000L,pending)
+        ReminderScheduler.scheduleAlarm(context,now+15*60_000L,pending)
         dismiss(context,occurrence)
     }
     private fun show(context:Context,event:MedicationEvents.Event) {
@@ -69,6 +69,7 @@ internal object MedicationAlarm {
         val publicVersion=NotificationCompat.Builder(context,CHANNEL).setSmallIcon(R.drawable.ic_notification_health)
             .setContentTitle("Моё здоровье").setContentText("Напоминание").build()
         val builder=NotificationCompat.Builder(context,CHANNEL).setSmallIcon(R.drawable.ic_notification_health)
+            .setLargeIcon(NotificationArtwork.originalIcon(context))
             .setContentTitle("Приём препаратов · $time").setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(publicVersion)
