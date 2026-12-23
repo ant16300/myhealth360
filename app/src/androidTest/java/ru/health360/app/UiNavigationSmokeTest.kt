@@ -394,8 +394,23 @@ class UiNavigationSmokeTest {
             visible(day)
             tap("Главная")
             visible("ВАШЕ ЗДОРОВЬЕ")
-            visible("128/78 мм рт. ст.")
-            visible("Пульс 72 уд/мин")
+            fun revealVital(label: String, value: String) {
+                val card = By.res("home-vital-$label")
+                repeat(12) {
+                    if (device.findObject(card)?.findObject(By.text(value))?.visibleBounds?.isEmpty != false) {
+                        device.swipe(device.displayWidth / 2, device.displayHeight * 70 / 100,
+                            device.displayWidth / 2, device.displayHeight * 43 / 100, 100)
+                        device.waitForIdle(1_000)
+                    }
+                }
+                val node = requireNotNull(device.findObject(card)) { "Home vital card missing: $label" }
+                val shown = requireNotNull(node.findObject(By.text(value))) { "Wrong value in home vital card: $label" }
+                assertFalse(shown.visibleBounds.isEmpty)
+            }
+            revealVital("Артериальное давление", "128/78 мм рт. ст.")
+            revealVital("Пульс", "72 уд/мин")
+            assertEquals(inserted, added())
+            capture("home-vitals")
             tap("Дневник")
             visible("Добавить измерение")
         } finally {

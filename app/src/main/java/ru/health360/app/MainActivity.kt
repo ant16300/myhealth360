@@ -977,44 +977,17 @@ class MainActivity : ComponentActivity() {
         item {
             Card(onClick = onOpenDiary, modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("ВАШЕ ЗДОРОВЬЕ", color = Mint, style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        Icon(Icons.Default.MonitorHeart, null, tint = Mint, modifier = Modifier.size(28.dp))
-                    }
-                    if (pressure != null) {
-                        Text("Последнее измерение давления", color = Muted, style = MaterialTheme.typography.bodyMedium)
-                        Text(measurementValue(pressure), style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold)
-                        Text(dateTime(pressure.measuredAt), color = Muted, style = MaterialTheme.typography.bodySmall)
-                    }
-                    val linkedPulse = pressure?.let { record ->
-                        data.firstOrNull { it.type == "Пульс" && it.measuredAt == record.measuredAt }
-                    }
-                    val shownPulse = linkedPulse ?: pulse
-                    shownPulse?.let {
-                        if (pressure != null) HorizontalDivider(color = Mint.copy(alpha = .14f))
-                        Text("Пульс ${measurementValue(it)}", style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold)
-                        if (linkedPulse == null) Text(dateTime(it.measuredAt), color = Muted,
-                            style = MaterialTheme.typography.bodySmall)
-                    }
-                    weight?.let {
-                        Text("Вес ${measurementValue(it)}", style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold)
-                        Text(dateTime(it.measuredAt), color = Muted, style = MaterialTheme.typography.bodySmall)
-                    }
-                    if (pressure == null && pulse == null && weight == null) {
-                        Text("Пока нет измерений", style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold)
-                        Text("Добавьте измерение — здесь появится сводка.", color = Muted,
-                            style = MaterialTheme.typography.bodyMedium)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (pressure == null && pulse == null && weight == null) "Добавить запись" else "Открыть дневник",
-                            color = Mint, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        Icon(Icons.Default.ChevronRight, null, tint = Mint)
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("ВАШЕ ЗДОРОВЬЕ", color = Mint, style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold)
+                    Text("Всё важное в одном месте", style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold)
+                    Text("Показатели, препараты и напоминания.", color = Muted,
+                        style = MaterialTheme.typography.bodyMedium)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Default.Lock, null, tint = Mint, modifier = Modifier.size(18.dp))
+                        Text("Данные хранятся на устройстве", color = Mint,
+                            style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -1046,12 +1019,25 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        item { Text("Последние показатели", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Lock, null, tint = Mint, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Данные хранятся в локальной базе приложения", color = Muted,
-                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            HomeVitalCard("Артериальное давление", pressure, R.drawable.ic_diary_heart_pulse,
+                onOpenDiary, Modifier.fillMaxWidth(), prominent = true)
+        }
+        item {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val effectiveWidth = maxWidth.value / maxOf(1f, androidx.compose.ui.platform.LocalDensity.current.fontScale)
+                if (effectiveWidth >= 280f) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        HomeVitalCard("Пульс", pulse, R.drawable.ic_diary_heart_pulse, onOpenDiary, Modifier.weight(1f))
+                        HomeVitalCard("Вес", weight, R.drawable.ic_nav_chart, onOpenDiary, Modifier.weight(1f))
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        HomeVitalCard("Пульс", pulse, R.drawable.ic_diary_heart_pulse, onOpenDiary, Modifier.fillMaxWidth())
+                        HomeVitalCard("Вес", weight, R.drawable.ic_nav_chart, onOpenDiary, Modifier.fillMaxWidth())
+                    }
+                }
             }
         }
         item {
@@ -1079,10 +1065,31 @@ class MainActivity : ComponentActivity() {
             Icon(Icons.Default.Alarm,null,tint=Mint,modifier=Modifier.size(22.dp)); Column(Modifier.weight(1f).padding(start=12.dp)){Text("Ближайшее напоминание",color=Muted,fontSize=11.sp);Text(next?.let { "${it.first.title} · ${it.second.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM HH:mm"))}" } ?: "Пока не настроено",fontWeight=FontWeight.SemiBold,fontSize=13.sp)}; IconButton(onClick=onOpenReminders){Icon(Icons.Default.ChevronRight,"Открыть",tint=Mint)}
         } } }
         item { OutlinedButton(onClick = onOpenReminders, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Notifications, null); Spacer(Modifier.width(8.dp)); Text("Напоминания") } }
-        item { Text("Последние показатели",fontSize=17.sp,fontWeight=FontWeight.Bold) }
         item { PressureHistoryCard(data) }
         item { Text("Недавняя история",fontSize=17.sp,fontWeight=FontWeight.Bold) }
         items(data.take(4)) { row -> Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)) { Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically) { Column(Modifier.weight(1f)){Text(row.type,fontWeight=FontWeight.SemiBold,fontSize=13.sp);Text(dateTime(row.measuredAt),color=Muted,fontSize=10.sp)};Text(measurementValue(row),color=Mint,fontWeight=FontWeight.Bold,fontSize=15.sp) } } }
+    }
+}
+
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable private fun HomeVitalCard(label: String, record: Measurement?, icon: Int, onClick: () -> Unit,
+    modifier: Modifier = Modifier, prominent: Boolean = false) {
+    Card(onClick = onClick, modifier = modifier.semantics { testTagsAsResourceId = true }.testTag("home-vital-$label"),
+        colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(androidx.compose.ui.res.painterResource(icon), null, tint = Mint, modifier = Modifier.size(24.dp))
+                Text(label, color = Muted, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            }
+            if (record == null) {
+                Text("Нет данных", style = MaterialTheme.typography.bodyMedium)
+            } else {
+                Text(measurementValue(record),
+                    style = if (prominent) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold)
+                Text(dateTime(record.measuredAt), style = MaterialTheme.typography.bodySmall, color = Muted)
+            }
+        }
     }
 }
 
