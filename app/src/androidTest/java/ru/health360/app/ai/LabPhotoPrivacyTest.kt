@@ -219,8 +219,11 @@ class LabPhotoPrivacyTest {
                         ExifInterface.TAG_MAKE, ExifInterface.TAG_DATETIME_ORIGINAL)) {
                         assertNull("Private metadata survived: $tag", exif.getAttribute(tag))
                     }
-                    assertEquals(ExifInterface.ORIENTATION_NORMAL,
-                        exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL))
+                    // Re-encoded JPEG need not have an EXIF orientation tag at all.
+                    // Undefined (0) and normal (1) both mean no rotation is required.
+                    val orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_UNDEFINED)
+                    assertTrue("Sanitized JPEG still requests an orientation transform",
+                        orientation == ExifInterface.ORIENTATION_UNDEFINED || orientation == ExifInterface.ORIENTATION_NORMAL)
                     val image = requireNotNull(android.graphics.BitmapFactory.decodeFile(clean.absolutePath))
                     try { assertEquals(800, image.width); assertEquals(1200, image.height) }
                     finally { image.recycle() }

@@ -1104,7 +1104,7 @@ class MainActivity : ComponentActivity() {
                 Icon(Icons.Default.ShowChart, null, tint=Mint, modifier=Modifier.size(20.dp))
                 Text("  Динамика давления", fontWeight=FontWeight.Bold, fontSize=15.sp)
                 Spacer(Modifier.weight(1f))
-                Text(rows.size.toString() + " записей", color=Muted, fontSize=10.sp)
+                Text(russianQuantity(R.plurals.records, rows.size), color=Muted, fontSize=10.sp)
             }
             Text("Последние измерения из вашего дневника", color=Muted, fontSize=11.sp, modifier=Modifier.padding(top=4.dp,bottom=8.dp))
             if (rows.isEmpty()) {
@@ -1628,7 +1628,7 @@ private fun daysLabel(mask: Int): String { val names = listOf("Пн", "Вт", "�
     if (sorted.isEmpty()) return
     Text("С " + dateTime(sorted.first().measuredAt), color = Muted, fontSize = 11.sp)
     Text("По " + dateTime(sorted.last().measuredAt), color = Muted, fontSize = 11.sp)
-    val caption = if (sorted.size < total) "Последние " + russianQuantity(R.plurals.measurements, sorted.size) + " из $total"
+    val caption = if (sorted.size < total) russianQuantity(R.plurals.last_measurements, sorted.size) + " из $total"
         else "На графике: " + russianQuantity(R.plurals.measurements, sorted.size)
     Text(caption, color = Muted, fontSize = 11.sp)
     if (sorted.first().measuredAt == sorted.last().measuredAt)

@@ -19,6 +19,9 @@ import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
@@ -68,6 +71,7 @@ internal fun ReportReadyDialog(report: PreparedReport, busy:Boolean, onView:()->
     },confirmButton={TextButton(onClick=onClose,enabled=!busy){Text("Готово")}})
 }
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 internal fun PdfPreview(report: PreparedReport, busy: Boolean, onShare: () -> Unit, onPrint: () -> Unit,
     onSave: () -> Unit, onClose: () -> Unit) {
@@ -86,7 +90,8 @@ internal fun PdfPreview(report: PreparedReport, busy: Boolean, onShare: () -> Un
                     TextButton(onClick = onClose, enabled = !busy) { Text("Закрыть") }
                 }
                 Text("Для увеличения страницы разведите два пальца.", style = MaterialTheme.typography.bodySmall)
-                LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyColumn(Modifier.weight(1f).fillMaxWidth().semantics { testTagsAsResourceId = true }
+                    .testTag("report-pdf-viewport"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items((0 until (report.pages ?: 0)).toList(), key = { it }) { index ->
                         PdfPreviewPage(report, index)
                     }

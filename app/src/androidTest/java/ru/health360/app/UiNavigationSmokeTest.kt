@@ -758,23 +758,38 @@ class UiNavigationSmokeTest {
             val reset = requireNotNull(device.wait(Until.findObject(normal), 10_000)) {
                 "PDF preview did not restore the normal scale after reopening"
             }
-            val bounds = reset.visibleBounds
-            assertTrue("PDF viewport too small for scroll test", bounds.height() > 80)
-            var reachedSecondPage = false
-            repeat(12) {
-                if (!reachedSecondPage) {
-                    if (device.hasObject(By.text("Страница 2"))) {
-                        reachedSecondPage = true
-                    } else {
-                        // Start inside the page image, not its heading or dialog buttons.
-                        assertTrue(device.swipe(bounds.centerX(), bounds.bottom - bounds.height() / 8,
-                            bounds.centerX(), bounds.top + bounds.height() / 8, 65))
+            assertTrue("PDF viewport too small for scroll test", reset.visibleBounds.height() > 80)
+            try {
+                fun secondPageVisible(): Boolean = device.findObject(By.text("Страница 2"))
+                    ?.visibleBounds?.let { !it.isEmpty } == true
+                repeat(12) {
+                    if (!secondPageVisible()) {
+                        val viewport = requireNotNull(device.findObject(By.res("report-pdf-viewport"))) {
+                            "PDF scroll viewport is missing"
+                        }.visibleBounds
+                        assertTrue("PDF scroll viewport too small", viewport.height() > 80)
+                        // Re-read the actual clipped list bounds before every swipe.
+                        // A moving page image cannot be used as a permanent touch region.
+                        val page = device.findObject(normal)?.visibleBounds
+                        val touch = Rect(viewport)
+                        if (page != null && !page.isEmpty) {
+                            val intersection = Rect(viewport)
+                            if (intersection.intersect(page) && intersection.height() > viewport.height() / 3)
+                                touch.set(intersection)
+                        }
+                        assertTrue(device.swipe(touch.centerX(), touch.bottom - touch.height() / 8,
+                            touch.centerX(), touch.top + touch.height() / 8, 100))
                         device.waitForIdle(2_000)
+                        android.os.SystemClock.sleep(350)
                     }
                 }
+                assertTrue("Single-finger scroll did not reach page 2", secondPageVisible())
+                capture("report-preview-page2")
+            } catch (failure: Throwable) {
+                runCatching { capture("report-preview-scroll-failure") }
+                runCatching { device.dumpWindowHierarchy(java.io.File(context.cacheDir, "ui-review/report-preview-scroll-failure.xml")) }
+                throw failure
             }
-            assertTrue("Single-finger scroll did not reach page 2",
-                reachedSecondPage || device.hasObject(By.text("Страница 2")))
             tap("Закрыть")
             tap("Готово")
         } finally {
