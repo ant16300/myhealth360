@@ -33,11 +33,36 @@ import kotlin.math.roundToInt
 import ru.health360.app.data.PreparedReport
 import ru.health360.app.data.ReportFormat
 
+/** Shared full-width report flow; scroll the body, keep dismissal and primary action accessible. */
+@Composable
+internal fun ReportFlowDialog(title: String, closeLabel: String, onClose: () -> Unit,
+    busy: Boolean = false, bottomAction: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = { if (!busy) onClose() },
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false,
+            dismissOnClickOutside = false, decorFitsSystemWindows = false)) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets(bottom = 56.dp)))
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    TextButton(onClick = onClose, enabled = !busy) { Text(closeLabel) }
+                }
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+                bottomAction?.invoke()
+            }
+        }
+    }
+}
+
 @Composable
 internal fun ReportReadyDialog(report: PreparedReport, busy:Boolean, onView:()->Unit,
     onShare:()->Unit,onPrint:()->Unit,onSave:()->Unit,onClose:()->Unit) {
-    AlertDialog(onDismissRequest=onClose,title={ Text("Отчёт готов") },text={
-        Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+    ReportFlowDialog(title = "Отчёт готов", closeLabel = "Готово", onClose = onClose, busy = busy) {
             Card(Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -67,8 +92,7 @@ internal fun ReportReadyDialog(report: PreparedReport, busy:Boolean, onView:()->
             }
             Text("Файл содержит медицинские данные. Передавайте его только доверенному получателю.",style=MaterialTheme.typography.bodySmall)
             if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        }
-    },confirmButton={TextButton(onClick=onClose,enabled=!busy){Text("Готово")}})
+    }
 }
 
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)

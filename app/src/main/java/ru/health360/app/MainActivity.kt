@@ -772,8 +772,16 @@ class MainActivity : ComponentActivity() {
             onDismiss={medicationOccurrence=0L})
     }
     if (reportOptions) {
-        AlertDialog(onDismissRequest = { reportOptions = false }, title = { Text("Отчёт для врача") },
-            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ReportFlowDialog(title = "Отчёт для врача", closeLabel = "Отмена", onClose = { reportOptions = false },
+            bottomAction = {
+                Button(onClick = {
+                    reportOptions = false
+                    val format = ReportFormat.entries.first { it.label == reportFormat }
+                    prepareReport(format, reportDays, reportIncludeMeds && format != ReportFormat.CSV)
+                }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                    Text("Сформировать отчёт")
+                }
+            }) {
                 Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -833,13 +841,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 Text("В отчёте будут измерения и заметки за выбранный период. Журнал приёма, фото и документы архива не включаются. Файл не зашифрован — передавайте его только выбранному получателю.", style = MaterialTheme.typography.bodySmall, color = Muted)
-            } },
-            confirmButton = { TextButton(onClick = {
-                reportOptions = false
-                val format=ReportFormat.entries.first { it.label==reportFormat }
-                prepareReport(format,reportDays,reportIncludeMeds && format!=ReportFormat.CSV)
-            }) { Text("Сформировать отчёт") } },
-            dismissButton = { TextButton(onClick = { reportOptions = false }) { Text("Отмена") } })
+            }
     }
     if(reportBusy && readyReport==null) {
         AlertDialog(onDismissRequest={},title={Text("Подготовка отчёта")},text={LinearProgressIndicator(Modifier.fillMaxWidth())},confirmButton={})
