@@ -1269,7 +1269,7 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
                         }
                     }
                 }
-                if (initial == null) MeasurementValueTile(pulse, { pulse = it }, "Пульс, уд/мин (необязательно)", "уд/мин", !saving, KeyboardType.Number, Modifier.fillMaxWidth(), fieldTag = "measurement-pulse")
+                if (initial == null) MeasurementValueTile(pulse, { pulse = it }, "Пульс (необязательно)", "уд/мин", !saving, KeyboardType.Number, Modifier.fillMaxWidth(), fieldTag = "measurement-pulse")
             } else {
                 MeasurementValueTile(a, { a = it }, "Значение", unit, !saving,
                     if (type == "Пульс") KeyboardType.Number else KeyboardType.Decimal, Modifier.fillMaxWidth())

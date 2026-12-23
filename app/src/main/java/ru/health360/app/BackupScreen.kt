@@ -28,7 +28,8 @@ internal fun BackupScreen(lastVerifiedAt: Long, hasShareableCopy: Boolean, busy:
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Резервное копирование", style = MaterialTheme.typography.headlineSmall)
-        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_nav_backup), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
@@ -40,11 +41,11 @@ internal fun BackupScreen(lastVerifiedAt: Long, hasShareableCopy: Boolean, busy:
                 }
                 if (lastVerifiedAt > 0 && contents != null) {
                     HorizontalDivider()
-                    BackupCountRow("Измерения", contents.measurements, "backup-count-measurements")
-                    BackupCountRow("Препараты", contents.medicines, "backup-count-medicines")
-                    BackupCountRow("Медицинские документы", contents.documents, "backup-count-documents")
-                    BackupCountRow("Напоминания и события", contents.reminders, "backup-count-reminders")
-                    BackupCountRow("Отметки приёма препаратов", contents.intakes, "backup-count-intakes")
+                    BackupCountRow("Измерения", contents.measurements, "backup-count-measurements", R.drawable.ic_diary_heart_pulse)
+                    BackupCountRow("Препараты", contents.medicines, "backup-count-medicines", R.drawable.ic_nav_pill)
+                    BackupCountRow("Медицинские документы", contents.documents, "backup-count-documents", R.drawable.ic_nav_document)
+                    BackupCountRow("Напоминания и события", contents.reminders, "backup-count-reminders", R.drawable.ic_nav_bell)
+                    BackupCountRow("Отметки приёма препаратов", contents.intakes, "backup-count-intakes", R.drawable.ic_nav_pill)
                 } else if (lastVerifiedAt > 0) {
                     Text("Состав этой копии неизвестен. Будет показан после создания новой проверенной копии.",
                         style = MaterialTheme.typography.bodySmall)
@@ -75,8 +76,10 @@ internal fun BackupScreen(lastVerifiedAt: Long, hasShareableCopy: Boolean, busy:
 
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
-private fun BackupCountRow(label: String, count: Int, tag: String) {
+private fun BackupCountRow(label: String, count: Int, tag: String, icon: Int) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(androidx.compose.ui.res.painterResource(icon), null,
+            tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
         Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(count.toString(), fontWeight = FontWeight.SemiBold,
             modifier = Modifier.semantics { testTagsAsResourceId = true }.testTag(tag))
