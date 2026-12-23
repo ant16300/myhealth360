@@ -192,7 +192,10 @@ class UiNavigationSmokeTest {
             repeat(3) {
                 val pkg = focusedPackage()
                 if (pkg in pickers && device.currentPackageName == pkg) {
-                    assertTrue(device.pressBack())
+                    // UiDevice.pressBack reports an accessibility event, not whether
+                    // the system accepted Back (notably with gesture navigation/IME).
+                    // Inject the real Back key and require the observable cancellation below.
+                    device.executeShellCommand("input keyevent KEYCODE_BACK")
                     val deadline = android.os.SystemClock.elapsedRealtime() + 4_000L
                     do {
                         if (focusedPackage() == context.packageName) break
