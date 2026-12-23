@@ -102,6 +102,20 @@ class UiNavigationSmokeTest {
         visible("Лекарства")
         visible("Ещё")
         capture("01-home")
+        val dao = HealthDatabase.get(context).dao()
+        val beforeHomeRecord = runBlocking { dao.exportMeasurements() }
+        repeat(12) {
+            if (!device.hasObject(By.text("Записать"))) {
+                device.swipe(device.displayWidth / 2, device.displayHeight * 70 / 100,
+                    device.displayWidth / 2, device.displayHeight * 40 / 100, 120)
+                device.waitForIdle(1_000)
+            }
+        }
+        tap("Записать")
+        visible("Новое измерение")
+        tap("Отмена")
+        visible("Главная")
+        assertEquals(beforeHomeRecord, runBlocking { dao.exportMeasurements() })
         tap("Дневник")
         visible("Добавить измерение")
         capture("02-diary")

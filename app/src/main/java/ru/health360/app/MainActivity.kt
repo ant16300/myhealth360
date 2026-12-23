@@ -579,7 +579,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             when (tab) {
-                0 -> HomeScreen(measurements, medicines.count { it.active }, reminders, onOpenDiary = { tab = 1 }, onOpenMedicines = { tab = 2 }, onOpenReminders = { tab = 3 }, onMedicalEvent = { id -> tab = 3; activeReminderOccurrence = 0L; genericReminderId = id })
+                0 -> HomeScreen(measurements, medicines.count { it.active }, reminders, onOpenDiary = { tab = 1 }, onRecord = { if (requestedMeasurement == null) { requestedMeasurementId = 0L; activeReminderOccurrence = 0L; requestedMeasurement = "Давление" } }, onOpenMedicines = { tab = 2 }, onOpenReminders = { tab = 3 }, onMedicalEvent = { id -> tab = 3; activeReminderOccurrence = 0L; genericReminderId = id })
                 1 -> MeasurementsScreen(measurements, onAdd = { records -> dao.saveMeasurements(records) }, onDelete = { item -> scope.launch { dao.deleteMeasurement(item) } })
                 2 -> MedicinesScreen(medicines, intakes, onSave = { scope.launch { dao.saveMedicine(it) } }, onDelete = { scope.launch { dao.deleteMedicine(it) } }, onToggle = { scope.launch { dao.saveMedicine(it.copy(active = !it.active)) } }, onTake = { med -> scope.launch { dao.addIntake(MedicationIntake(medicineId = med.id, medicineName = med.name, dose = med.dose)) } })
                 3 -> RemindersScreen(reminders, exactReminders = exactReminders, onRequestExact = requestExactReminders, notificationsEnabled = notificationsEnabled, onRequestNotifications = requestNotifications, onSave = { scope.launch { dao.saveReminder(it) } }, onDelete = { id -> scope.launch { dao.deleteReminder(id); ReminderScheduler.cancel(context, id) } }, onToggle = { scope.launch { dao.saveReminder(it.copy(enabled = !it.enabled)) } })
@@ -629,7 +629,8 @@ class MainActivity : ComponentActivity() {
                 onSave = { records ->
                     val id = requestedMeasurementId
                     val occurrence = activeReminderOccurrence
-                    val completed = dao.saveMeasurementsFromReminder(id, occurrence, records, java.time.ZonedDateTime.now())
+                    val completed = if (id > 0L) dao.saveMeasurementsFromReminder(id, occurrence, records, java.time.ZonedDateTime.now())
+                    else { dao.saveMeasurements(records); false }
                     if (completed) {
                         runCatching { ReminderScheduler.dismissOccurrence(context, id, occurrence) }
                     }
@@ -919,7 +920,7 @@ class MainActivity : ComponentActivity() {
         Column(Modifier.padding(15.dp)) { Text(title, color = Muted, fontSize = 13.sp); Text(value, fontSize = 24.sp, fontWeight = FontWeight.Bold); Text(caption, color = Muted, fontSize = 12.sp) }
     }
 }
-@Composable private fun HomeScreen(data: List<Measurement>, meds: Int, reminders: List<Reminder>, onOpenDiary: () -> Unit, onOpenMedicines: () -> Unit, onOpenReminders: () -> Unit, onMedicalEvent: (Long) -> Unit) {
+@Composable private fun HomeScreen(data: List<Measurement>, meds: Int, reminders: List<Reminder>, onOpenDiary: () -> Unit, onRecord: () -> Unit, onOpenMedicines: () -> Unit, onOpenReminders: () -> Unit, onMedicalEvent: (Long) -> Unit) {
     val pressure=data.firstOrNull { it.type=="Давление" && it.value2!=null }
     val pulse=data.firstOrNull { it.type=="Пульс" }; val weight=data.firstOrNull { it.type=="Вес" }
     var now by remember { mutableStateOf(java.time.ZonedDateTime.now()) }
@@ -971,6 +972,47 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        item {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+                val effectiveWidth = maxWidth.value / maxOf(1f, fontScale)
+                val reminderCount = reminders.count { it.enabled }.toString()
+                if (effectiveWidth >= 420f) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        MiniStat("Записи", data.size.toString(), R.drawable.ic_diary_heart_pulse, onOpenDiary, Modifier.weight(1f))
+                        MiniStat("Препараты", meds.toString(), R.drawable.ic_nav_pill, onOpenMedicines, Modifier.weight(1f))
+                        MiniStat("Напоминания", reminderCount, R.drawable.ic_nav_bell, onOpenReminders, Modifier.weight(1f))
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        if (effectiveWidth >= 260f) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                                MiniStat("Записи", data.size.toString(), R.drawable.ic_diary_heart_pulse, onOpenDiary, Modifier.weight(1f))
+                                MiniStat("Препараты", meds.toString(), R.drawable.ic_nav_pill, onOpenMedicines, Modifier.weight(1f))
+                            }
+                        } else {
+                            MiniStat("Записи", data.size.toString(), R.drawable.ic_diary_heart_pulse, onOpenDiary, Modifier.fillMaxWidth())
+                            MiniStat("Препараты", meds.toString(), R.drawable.ic_nav_pill, onOpenMedicines, Modifier.fillMaxWidth())
+                        }
+                        MiniStat("Напоминания", reminderCount, R.drawable.ic_nav_bell, onOpenReminders, Modifier.fillMaxWidth())
+                    }
+                }
+            }
+        }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Lock, null, tint = Mint, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Данные хранятся в локальной базе приложения", color = Muted,
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            }
+        }
+        item {
+            Button(onClick = onRecord, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                shape = RoundedCornerShape(15.dp)) {
+                Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Записать")
+            }
+        }
         MedicalEvents.upcoming(now.toInstant().toEpochMilli(), reminders)?.let { event ->
             item {
                 Card(onClick = { onMedicalEvent(event.id) }, modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor=Panel)) {
@@ -986,63 +1028,26 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        item {
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
-                val effectiveWidth = maxWidth.value / maxOf(1f, fontScale)
-                val reminderCount = reminders.count { it.enabled }.toString()
-                if (effectiveWidth >= 420f) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        MiniStat("Записи", data.size.toString(), Icons.Default.Favorite, onOpenDiary, Modifier.weight(1f))
-                        MiniStat("Препараты", meds.toString(), Icons.Default.Medication, onOpenMedicines, Modifier.weight(1f))
-                        MiniStat("Напоминания", reminderCount, Icons.Default.Notifications, onOpenReminders, Modifier.weight(1f))
-                    }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        if (effectiveWidth >= 260f) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                                MiniStat("Записи", data.size.toString(), Icons.Default.Favorite, onOpenDiary, Modifier.weight(1f))
-                                MiniStat("Препараты", meds.toString(), Icons.Default.Medication, onOpenMedicines, Modifier.weight(1f))
-                            }
-                        } else {
-                            MiniStat("Записи", data.size.toString(), Icons.Default.Favorite, onOpenDiary, Modifier.fillMaxWidth())
-                            MiniStat("Препараты", meds.toString(), Icons.Default.Medication, onOpenMedicines, Modifier.fillMaxWidth())
-                        }
-                        MiniStat("Напоминания", reminderCount, Icons.Default.Notifications, onOpenReminders, Modifier.fillMaxWidth())
-                    }
-                }
-            }
-        }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Lock, null, tint = Mint, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Данные хранятся в локальной базе приложения", color = Muted,
-                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-            }
-        }
-        item { Text("Последние показатели",fontSize=17.sp,fontWeight=FontWeight.Bold) }
-        item { PressureHistoryCard(data) }
-        item { Row(horizontalArrangement=Arrangement.spacedBy(9.dp)) {
-            Button(onClick=onOpenDiary,modifier=Modifier.weight(1f),shape=RoundedCornerShape(15.dp)){Icon(Icons.Default.Add,null);Spacer(Modifier.width(6.dp));Text("Записать")}
-            OutlinedButton(onClick=onOpenReminders,modifier=Modifier.weight(1f),shape=RoundedCornerShape(15.dp)){Icon(Icons.Default.Notifications,null);Spacer(Modifier.width(6.dp));Text("Напоминания")}
-        } }
         item { Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(18.dp)) { Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
             Icon(Icons.Default.Alarm,null,tint=Mint,modifier=Modifier.size(22.dp)); Column(Modifier.weight(1f).padding(start=12.dp)){Text("Ближайшее напоминание",color=Muted,fontSize=11.sp);Text(next?.let { "${it.first.title} · ${it.second.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM HH:mm"))}" } ?: "Пока не настроено",fontWeight=FontWeight.SemiBold,fontSize=13.sp)}; IconButton(onClick=onOpenReminders){Icon(Icons.Default.ChevronRight,"Открыть",tint=Mint)}
         } } }
+        item { OutlinedButton(onClick = onOpenReminders, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Notifications, null); Spacer(Modifier.width(8.dp)); Text("Напоминания") } }
+        item { Text("Последние показатели",fontSize=17.sp,fontWeight=FontWeight.Bold) }
+        item { PressureHistoryCard(data) }
         item { Text("Недавняя история",fontSize=17.sp,fontWeight=FontWeight.Bold) }
         items(data.take(4)) { row -> Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)) { Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically) { Column(Modifier.weight(1f)){Text(row.type,fontWeight=FontWeight.SemiBold,fontSize=13.sp);Text(dateTime(row.measuredAt),color=Muted,fontSize=10.sp)};Text(measurementValue(row),color=Mint,fontWeight=FontWeight.Bold,fontSize=15.sp) } } }
     }
 }
 
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-@Composable private fun MiniStat(label: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier) {
+@Composable private fun MiniStat(label: String, value: String, icon: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Card(onClick = onClick, modifier = modifier.semantics { testTagsAsResourceId = true }.testTag("home-stat-$label"),
         colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(17.dp)) {
-        Column(Modifier.fillMaxWidth().padding(11.dp)) {
-            Icon(icon, null, tint = Mint, modifier = Modifier.size(17.dp))
+        Column(Modifier.fillMaxWidth().padding(11.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(androidx.compose.ui.res.painterResource(icon), null, tint = Mint, modifier = Modifier.size(24.dp))
             Text(value, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
-            Text(label, color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(label, color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }
 }
