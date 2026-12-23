@@ -994,10 +994,25 @@ class MainActivity : ComponentActivity() {
         }
         item {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
-                val effectiveWidth = maxWidth.value / maxOf(1f, fontScale)
+                val density = androidx.compose.ui.platform.LocalDensity.current
+                val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+                val labelStyle = LocalTextStyle.current.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                val valueStyle = LocalTextStyle.current.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 val reminderCount = reminders.count { it.enabled }.toString()
-                if (effectiveWidth >= 420f) {
+                val stats = listOf("Записи" to data.size.toString(), "Препараты" to meds.toString(),
+                    "Напоминания" to reminderCount)
+                // Measure the real labels and counts at the system font scale.
+                // Keep padding and a small rounding margin; never squeeze the text.
+                fun fits(columns: Int, entries: List<Pair<String, String>>): Boolean {
+                    val available = with(density) {
+                        (maxWidth.toPx() - 9.dp.toPx() * (columns - 1)) / columns - 26.dp.toPx()
+                    }
+                    return entries.all { (label, value) ->
+                        measurer.measure(label, style = labelStyle, maxLines = 1, softWrap = false).size.width <= available &&
+                            measurer.measure(value, style = valueStyle, maxLines = 1, softWrap = false).size.width <= available
+                    }
+                }
+                if (fits(3, stats)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         MiniStat("Записи", data.size.toString(), R.drawable.ic_diary_heart_pulse, onOpenDiary, Modifier.weight(1f))
                         MiniStat("Препараты", meds.toString(), R.drawable.ic_nav_pill, onOpenMedicines, Modifier.weight(1f))
@@ -1005,7 +1020,7 @@ class MainActivity : ComponentActivity() {
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        if (effectiveWidth >= 260f) {
+                        if (fits(2, stats.take(2))) {
                             Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                                 MiniStat("Записи", data.size.toString(), R.drawable.ic_diary_heart_pulse, onOpenDiary, Modifier.weight(1f))
                                 MiniStat("Препараты", meds.toString(), R.drawable.ic_nav_pill, onOpenMedicines, Modifier.weight(1f))
@@ -1029,13 +1044,13 @@ class MainActivity : ComponentActivity() {
                 val effectiveWidth = maxWidth.value / maxOf(1f, androidx.compose.ui.platform.LocalDensity.current.fontScale)
                 if (effectiveWidth >= 280f) {
                     Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        HomeVitalCard("Пульс", pulse, R.drawable.ic_diary_heart_pulse, onOpenDiary, Modifier.weight(1f))
-                        HomeVitalCard("Вес", weight, R.drawable.ic_nav_chart, onOpenDiary, Modifier.weight(1f))
+                        HomeVitalCard("Пульс", pulse, R.drawable.ic_home_activity, onOpenDiary, Modifier.weight(1f))
+                        HomeVitalCard("Вес", weight, R.drawable.ic_home_scale, onOpenDiary, Modifier.weight(1f))
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        HomeVitalCard("Пульс", pulse, R.drawable.ic_diary_heart_pulse, onOpenDiary, Modifier.fillMaxWidth())
-                        HomeVitalCard("Вес", weight, R.drawable.ic_nav_chart, onOpenDiary, Modifier.fillMaxWidth())
+                        HomeVitalCard("Пульс", pulse, R.drawable.ic_home_activity, onOpenDiary, Modifier.fillMaxWidth())
+                        HomeVitalCard("Вес", weight, R.drawable.ic_home_scale, onOpenDiary, Modifier.fillMaxWidth())
                     }
                 }
             }
