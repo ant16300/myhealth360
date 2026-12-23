@@ -247,9 +247,6 @@ class MainActivity : ComponentActivity() {
         }
         onMedicationConsumed()
     }
-    LaunchedEffect(medicines) {
-        withContext(Dispatchers.IO) { MedicationAlarm.reschedule(context,dao.exportMedicines()) }
-    }
     val packageInfo = remember { context.packageManager.getPackageInfo(context.packageName, 0) }
     val legacyModelPrefs = remember { context.getSharedPreferences("legacy_model_notice", android.content.Context.MODE_PRIVATE) }
     var legacyModelBytes by remember { mutableStateOf<Long?>(null) }
@@ -290,42 +287,122 @@ class MainActivity : ComponentActivity() {
         (context.getSystemService(android.content.Context.ALARM_SERVICE) as android.app.AlarmManager).canScheduleExactAlarms()
     var exactReminders by remember { mutableStateOf(exactAllowed()) }
     LaunchedEffect(alarmPlan, exactReminders) { ReminderScheduler.scheduleAll(context, reminders) }
+    LaunchedEffect(medicines, exactReminders) {
+        withContext(Dispatchers.IO) { MedicationAlarm.reschedule(context, dao.exportMedicines()) }
+    }
     val requestExactReminders: () -> Unit = {
-        if (android.os.Build.VERSION.SDK_INT >= 31) {
+        if (android.os.Build.VERSION.SDK_INT >= 31 && !exactAllowed()) {
             runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                android.net.Uri.parse("package:" + context.packageName))) }
+                Uri.parse("package:" + context.packageName))) }
                 .onFailure { Toast.makeText(context, "Разрешите точные будильники в настройках Android", Toast.LENGTH_LONG).show() }
         }
     }
-    val notificationManager = remember(context) { androidx.core.app.NotificationManagerCompat.from(context) }
     var notificationsEnabled by remember { mutableStateOf(ReminderScheduler.notificationsAvailable(context)) }
+    var medicationNotificationsEnabled by remember { mutableStateOf(MedicationAlarm.notificationsAvailable(context)) }
     val notificationPrefs = remember { context.getSharedPreferences("notification_options", android.content.Context.MODE_PRIVATE) }
-    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+    var permissionOffer by rememberSaveable { mutableStateOf<String?>(null) }
+    var permissionMedicine by rememberSaveable { mutableStateOf(false) }
+    fun notificationsAllowed(medicine: Boolean) = if (medicine) MedicationAlarm.notificationsAvailable(context)
+        else ReminderScheduler.notificationsAvailable(context)
+    fun refreshReminderPermissions() {
         notificationsEnabled = ReminderScheduler.notificationsAvailable(context)
+        medicationNotificationsEnabled = MedicationAlarm.notificationsAvailable(context)
+        exactReminders = exactAllowed()
+    }
+    fun offerExactIfNeeded() {
+        if (notificationsAllowed(permissionMedicine) && !exactAllowed() &&
+            !notificationPrefs.getBoolean("auto_exact_offered_21", false)) {
+            notificationPrefs.edit().putBoolean("auto_exact_offered_21", true).apply()
+            permissionOffer = "exact"
+        }
+    }
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        refreshReminderPermissions()
+        if (granted) offerExactIfNeeded()
+    }
+    val notificationSettings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        refreshReminderPermissions()
+        offerExactIfNeeded()
     }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle, notificationManager) {
+    DisposableEffect(lifecycle) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                notificationsEnabled = ReminderScheduler.notificationsAvailable(context)
-                exactReminders = exactAllowed()
-            }
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) refreshReminderPermissions()
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    val requestNotifications: () -> Unit = {
-        val needsPermission = android.os.Build.VERSION.SDK_INT >= 33 &&
-            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
-        if (needsPermission && !notificationPrefs.getBoolean("asked", false)) {
-            notificationPrefs.edit().putBoolean("asked", true).apply()
-            notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-        } else {
-            runCatching {
-                context.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
-            }.onFailure { Toast.makeText(context, "Разрешите уведомления в настройках Android", Toast.LENGTH_LONG).show() }
+    fun openNotificationSettings(medicine: Boolean) {
+        permissionMedicine = medicine
+        val appAllowed = androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
+        val channel = if (medicine) MedicationAlarm.CHANNEL else ReminderScheduler.CHANNEL
+        val intent = if (appAllowed && !notificationsAllowed(medicine))
+            Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, channel)
+        else Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+        runCatching { notificationSettings.launch(intent) }.onFailure {
+            Toast.makeText(context, "Разрешите уведомления в настройках Android", Toast.LENGTH_LONG).show()
         }
     }
+    fun requestNotificationsFor(medicine: Boolean, automatic: Boolean) {
+        permissionMedicine = medicine
+        if (notificationsAllowed(medicine)) { offerExactIfNeeded(); return }
+        val needsPermission = android.os.Build.VERSION.SDK_INT >= 33 &&
+            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        val rationale = (context as? android.app.Activity)?.let {
+            androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(it, android.Manifest.permission.POST_NOTIFICATIONS)
+        } == true
+        if (needsPermission && (!notificationPrefs.getBoolean("asked", false) || rationale)) {
+            notificationPrefs.edit().putBoolean("asked", true).apply()
+            notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        } else if (automatic) {
+            permissionOffer = "notifications"
+        } else {
+            openNotificationSettings(medicine)
+        }
+    }
+    fun offerReminderPermissions(medicine: Boolean) {
+        if (permissionOffer != null) return
+        permissionMedicine = medicine
+        if (!notificationsAllowed(medicine)) {
+            val key = if (medicine) "auto_med_notification_offered_21" else "auto_notification_offered_21"
+            if (!notificationPrefs.getBoolean(key, false)) {
+                notificationPrefs.edit().putBoolean(key, true).apply()
+                // If the app-wide permission was already refused, explain rather than
+                // opening another system prompt without an explicit user action.
+                if (notificationPrefs.getBoolean("asked", false)) permissionOffer = "notifications"
+                else requestNotificationsFor(medicine, automatic = true)
+            }
+        } else offerExactIfNeeded()
+    }
+    fun medicineHasReminder(medicine: Medicine) = medicine.active &&
+        MedicationSchedules.decode(medicine.structuredSchedule)?.remind == true
+    val hasActiveReminders = reminders.any { it.enabled }
+    val hasMedicationReminders = medicines.any { medicineHasReminder(it) }
+    LaunchedEffect(tab, hasActiveReminders, hasMedicationReminders, requestedMeasurement, genericReminderId, medicationOccurrence) {
+        // Existing reminders receive a single contextual offer, not an onboarding
+        // dialog at every launch or a modal over a notification's destination.
+        if (requestedMeasurement == null && genericReminderId == 0L && medicationOccurrence == 0L) {
+            if (tab == 3 && hasActiveReminders) offerReminderPermissions(false)
+            if (tab == 2 && hasMedicationReminders) offerReminderPermissions(true)
+        }
+    }
+    if (permissionOffer != null) {
+        val exact = permissionOffer == "exact"
+        AlertDialog(onDismissRequest = { permissionOffer = null },
+            title = { Text(if (exact) "Точные будильники" else "Разрешение на уведомления") },
+            text = { Text(if (exact)
+                "Чтобы напоминания приходили ближе к выбранному времени, разрешите точные будильники в Android. Без разрешения возможна задержка."
+                else "Напоминание сохранено. Чтобы получать уведомления, разрешите их для приложения. Без разрешения они не появятся.") },
+            confirmButton = { TextButton(onClick = {
+                permissionOffer = null
+                if (exact) requestExactReminders() else requestNotificationsFor(permissionMedicine, automatic = false)
+            }) { Text("Разрешить") } },
+            dismissButton = { TextButton(onClick = { permissionOffer = null }) { Text("Не сейчас") } })
+    }
+    val requestNotifications: () -> Unit = { requestNotificationsFor(false, automatic = false) }
     var passwordMode by remember { mutableStateOf<String?>(null) }
     var encryptedImport by remember { mutableStateOf<ByteArray?>(null) }
     var streamUri by remember { mutableStateOf<Uri?>(null) }
@@ -581,8 +658,8 @@ class MainActivity : ComponentActivity() {
             when (tab) {
                 0 -> HomeScreen(measurements, medicines.count { it.active }, reminders, onOpenDiary = { tab = 1 }, onRecord = { if (requestedMeasurement == null) { requestedMeasurementId = 0L; activeReminderOccurrence = 0L; requestedMeasurement = "Давление" } }, onOpenMedicines = { tab = 2 }, onOpenReminders = { tab = 3 }, onMedicalEvent = { id -> tab = 3; activeReminderOccurrence = 0L; genericReminderId = id })
                 1 -> MeasurementsScreen(measurements, onAdd = { records -> dao.saveMeasurements(records) }, onDelete = { item -> scope.launch { dao.deleteMeasurement(item) } })
-                2 -> MedicinesScreen(medicines, intakes, onSave = { scope.launch { dao.saveMedicine(it) } }, onDelete = { scope.launch { dao.deleteMedicine(it) } }, onToggle = { scope.launch { dao.saveMedicine(it.copy(active = !it.active)) } }, onTake = { med -> scope.launch { dao.addIntake(MedicationIntake(medicineId = med.id, medicineName = med.name, dose = med.dose)) } })
-                3 -> RemindersScreen(reminders, exactReminders = exactReminders, onRequestExact = requestExactReminders, notificationsEnabled = notificationsEnabled, onRequestNotifications = requestNotifications, onSave = { scope.launch { dao.saveReminder(it) } }, onDelete = { id -> scope.launch { dao.deleteReminder(id); ReminderScheduler.cancel(context, id) } }, onToggle = { scope.launch { dao.saveReminder(it.copy(enabled = !it.enabled)) } })
+                2 -> MedicinesScreen(medicines, intakes, notificationsEnabled = medicationNotificationsEnabled, exactReminders = exactReminders, onRequestNotifications = { requestNotificationsFor(true, automatic = false) }, onRequestExact = requestExactReminders, onSave = { medicine -> scope.launch { dao.saveMedicine(medicine); if (medicineHasReminder(medicine)) offerReminderPermissions(true) } }, onDelete = { scope.launch { dao.deleteMedicine(it) } }, onToggle = { medicine -> scope.launch { val changed = medicine.copy(active = !medicine.active); dao.saveMedicine(changed); if (medicineHasReminder(changed)) offerReminderPermissions(true) } }, onTake = { med -> scope.launch { dao.addIntake(MedicationIntake(medicineId = med.id, medicineName = med.name, dose = med.dose)) } })
+                3 -> RemindersScreen(reminders, exactReminders = exactReminders, onRequestExact = requestExactReminders, notificationsEnabled = notificationsEnabled, onRequestNotifications = requestNotifications, onSave = { reminder -> scope.launch { dao.saveReminder(reminder); if (reminder.enabled) offerReminderPermissions(false) } }, onDelete = { id -> scope.launch { dao.deleteReminder(id); ReminderScheduler.cancel(context, id) } }, onToggle = { reminder -> scope.launch { val changed = reminder.copy(enabled = !reminder.enabled); dao.saveReminder(changed); if (changed.enabled) offerReminderPermissions(false) } })
                 4 -> AnalyticsScreen(measurements, intakes, reminders, dao, onPdf = { days -> if (!reportBusy) { reportDays = days; reportFormat = "PDF"; reportOptions = true } }, onCsv = { if (!reportBusy) { reportDays = 0; reportFormat = "CSV"; reportOptions = true } })
                 5 -> ArchiveScreen(documents, busy = documentBusy || backupBusy, onAdd = { addDocument.launch(arrayOf("application/pdf", "image/*")) }, onOpen = { doc -> runCatching {
                     val uri = Uri.parse(doc.uri)
@@ -1422,7 +1499,7 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
 }
 
 
-@Composable private fun MedicinesScreen(items: List<Medicine>, intakes: List<MedicationIntake>, onSave: (Medicine) -> Unit, onDelete: (Long) -> Unit, onToggle: (Medicine) -> Unit, onTake: (Medicine) -> Unit) {
+@Composable private fun MedicinesScreen(items: List<Medicine>, intakes: List<MedicationIntake>, notificationsEnabled: Boolean, exactReminders: Boolean, onRequestNotifications: () -> Unit, onRequestExact: () -> Unit, onSave: (Medicine) -> Unit, onDelete: (Long) -> Unit, onToggle: (Medicine) -> Unit, onTake: (Medicine) -> Unit) {
     var show by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Medicine?>(null) }
     var deleting by remember { mutableStateOf<Medicine?>(null) }
@@ -1439,6 +1516,16 @@ private fun dateTime(t: Long) = SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.g
                 style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Text("Отмечайте только фактически принятые препараты.", color = Muted,
                 style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    if (items.any { it.active && MedicationSchedules.decode(it.structuredSchedule)?.remind == true }) {
+        if (!notificationsEnabled) {
+            Text("Уведомления о приёме отключены в Android.", color = Muted, style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick = onRequestNotifications, modifier = Modifier.fillMaxWidth()) { Text("Включить уведомления") }
+        }
+        if (!exactReminders) {
+            Text("Без точных будильников возможна задержка напоминаний.", color = Muted, style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick = onRequestExact, modifier = Modifier.fillMaxWidth()) { Text("Разрешить точные будильники") }
         }
     }
     Button(onClick = { show = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {

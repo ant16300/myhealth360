@@ -24,7 +24,7 @@ object ReminderScheduler {
     internal const val SNOOZE = "ru.health360.app.REMINDER_SNOOZE"
     internal const val SNOOZED = "ru.health360.app.REMINDER_SNOOZED"
     internal const val SKIP = "ru.health360.app.REMINDER_SKIP"
-    private const val CHANNEL = "health360_reminders"
+    internal const val CHANNEL = "health360_reminders"
     private const val EXTRA_OCCURRENCE = "occurrence"
     private fun alarm(context: Context) = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
     private fun manager(context: Context) = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager

@@ -27,9 +27,14 @@ internal object MedicationAlarm {
     private const val NEXT = "ru.health360.app.MEDICATION_NEXT"
     private const val LATER = "ru.health360.app.MEDICATION_LATER"
     private const val SNOOZED = "ru.health360.app.MEDICATION_SNOOZED"
-    private const val CHANNEL = "health360_medications"
+    internal const val CHANNEL = "health360_medications"
     private fun alarm(context:Context)=context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
     private fun manager(context:Context)=context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    fun notificationsAvailable(context: Context): Boolean {
+        val channel = manager(context).getNotificationChannel(CHANNEL)
+        return NotificationManagerCompat.from(context).areNotificationsEnabled() &&
+            (channel == null || channel.importance != NotificationManager.IMPORTANCE_NONE)
+    }
     private fun notificationTag(occurrence:Long)="medication-$occurrence"
     private fun intent(context:Context,action:String,occurrence:Long)=Intent(context,MedicationAlarmReceiver::class.java)
         .setAction(action).putExtra(OCCURRENCE,occurrence).apply {
