@@ -1,0 +1,9 @@
+{
+  "publish": true,
+  "tested_sha": "c82b9100702cea8b153c41550b0e4c3fb953e242",
+  "apk_sha256": "b34af73c4650f48c614957611df876d0192fee60e31599bf2926a80d5c31ca90",
+  "versionName": "2.1.0",
+  "versionCode": 19,
+  "approvedOn": "2026-12-27",
+  "destination": "GitHub Releases only"
+}
